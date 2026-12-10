@@ -214,3 +214,4 @@ path.diagram-cut { stroke: #8bc6ff; }
 .diagram-leader { fill: none; stroke: #b7c9db; stroke-width: .8; }
 
 .diagram-outline { fill: none; stroke: #b7c9db; stroke-width: 1; stroke-dasharray: 4 3; }
+.diagram-step-guide { fill: none; stroke: #b7c9db; stroke-width: 1; stroke-dasharray: 2 3; }

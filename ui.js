@@ -954,8 +954,8 @@ function primitiveDimensions(type, inputs, fields, moves) {
   if (isCenter && !(type === 'holes' && layout === 'single')) {
     const angle = (Number.isFinite(n('angle')) ? n('angle') : 0) * Math.PI / 180;
     const polar = (r, theta) => [x + r * Math.cos(theta), y + r * Math.sin(theta)];
-    const edge = polar(n('radius'), angle);
-    spans.push({from: anchor, to: edge, side: 'right', text: label('radius') + ' ' + diagramNumber(n('radius'))});
+    const edge = polar(n('radius'), type === 'circle' ? Math.PI / 5 : angle);
+    spans.push({from: anchor, to: edge, side: 'right', endpoint: true, text: label('radius') + ' ' + diagramNumber(n('radius'))});
     if (type === 'arc') {
       points[0].side = 'left';
       const sweep = n('sweep') * Math.PI / 180;
@@ -982,7 +982,7 @@ function primitiveDimensions(type, inputs, fields, moves) {
     }
     if (holeOutlines.length) {
       const {at: [cx, cy]} = holeOutlines[0];
-      spans.push({from: [cx - radius, cy], to: [cx + radius, cy], shift: [0, 10], side: layout === 'corners' ? 'left' : 'right',
+      spans.push({from: [cx - radius, cy], to: [cx + radius, cy], shift: [0, 10], side: layout === 'corners' ? 'left' : 'right', endpoint: true,
         text: diagram.dataset.diameter + ' ' + diagramNumber(2 * radius)});
     }
   }
@@ -992,13 +992,14 @@ function primitiveDimensions(type, inputs, fields, moves) {
     {z: surface, text: label('surface') + ' ' + diagramNumber(surface)},
     {z: surface - depth, text: diagram.dataset.floor + ' ' + diagramNumber(surface - depth)}
   ];
-  return {points, spans, levels, cutter, holeOutlines, outline, depth, stepDown, depthLabel: label('depth'), stepLabel: diagram.dataset.step};
+  const nominalCircle = type === 'circle' ? {at: anchor, radius: n('radius')} : null;
+  return {points, spans, levels, cutter, holeOutlines, outline, nominalCircle, depth, stepDown, depthLabel: label('depth'), stepLabel: diagram.dataset.step};
 }
 
 function drawDimensionLabels(group, labels, top, bottom, plotLeft, plotRight) {
   const occupied = [];
   let lastRow = 0;
-  for (const {at: [x, y], text, above, side} of labels) {
+  for (const {at: [x, y], text, above, side, dimension} of labels) {
     const label = svgNode(group, 'text', {class: 'diagram-annotation', 'text-anchor': 'middle'}, text);
     let measured;
     try {
@@ -1023,7 +1024,7 @@ function drawDimensionLabels(group, labels, top, bottom, plotLeft, plotRight) {
       `M${x} ${y} H${fitsLeft ? right : left} V${row - 4}` :
       `M${x} ${y} V${labelEdge} H${center}`;
     svgNode(group, 'path', {class: 'diagram-leader', d});
-    svgNode(group, 'circle', {cx: x, cy: y, r: 2, class: 'diagram-origin'});
+    if (!dimension) svgNode(group, 'circle', {cx: x, cy: y, r: 2, class: 'diagram-origin'});
     label.setAttribute('x', center);
     label.setAttribute('y', row);
     group.append(label);
@@ -1045,12 +1046,22 @@ function drawPlanAnnotations(group, project, {points, spans, cutter, holeOutline
     svgNode(group, 'circle', {cx, cy, r, class: 'diagram-cutter'});
     labels.push({at: [cx + r, cy], text: cutter.text});
   }
-  for (const {from, to, shift = [0, 0], text, side} of spans) {
+  for (const {from, to, shift = [0, 0], text, side, endpoint} of spans) {
     const [x0, y0] = project(from), [x1, y1] = project(to);
     const [dx, dy] = shift;
     svgNode(group, 'path', {class: 'diagram-dimension',
       d: `M${x0} ${y0} L${x0 + dx} ${y0 + dy} L${x1 + dx} ${y1 + dy} L${x1} ${y1}`});
-    labels.push({at: [(x0 + x1) / 2 + dx, (y0 + y1) / 2 + dy], text, side});
+    const at = endpoint ? [side === 'left' ? x0 + dx : x1 + dx, side === 'left' ? y0 + dy : y1 + dy] :
+      [(x0 + x1) / 2 + dx, (y0 + y1) / 2 + dy];
+    if (endpoint && dx === 0 && dy === 0) {
+      const length = Math.hypot(x1 - x0, y1 - y0);
+      if (length > 0) {
+        const tickX = (y1 - y0) * 4 / length, tickY = (x0 - x1) * 4 / length;
+        svgNode(group, 'path', {class: 'diagram-dimension',
+          d: `M${x1 - tickX} ${y1 - tickY} L${x1 + tickX} ${y1 + tickY}`});
+      }
+    }
+    labels.push({at, text, side, dimension: endpoint});
   }
   for (const [index, {at, text, side}] of points.entries()) {
     const [cx, cy] = project(at);
@@ -1080,7 +1091,12 @@ function drawElevationAnnotations(group, project, {levels, depth, stepDown, dept
   }
   const depthMid = bracket(16, surface, bottom, 6);
   const step = Math.min(depth, stepDown);
-  const stepMid = bracket(226, surface, surface - step, -6);
+  const firstDepth = surface - step;
+  if (firstDepth > bottom) {
+    const y = screenY(firstDepth);
+    svgNode(group, 'path', {class: 'diagram-step-guide', d: `M42 ${y} H226`});
+  }
+  const stepMid = bracket(226, surface, firstDepth, -6);
   const depthY = Math.max(previousY + 18, screenY(bottom) + 20);
   svgNode(group, 'path', {class: 'diagram-leader', d: `M16 ${depthMid} V${depthY - 12}`});
   svgNode(group, 'text', {x: 12, y: depthY, class: 'diagram-annotation'}, depthLabel + ' ' + diagramNumber(depth));
@@ -1100,7 +1116,8 @@ function drawPrimitiveView(view, axes, moves, dimensions) {
   const bounds = plan ? [...dimensions.outline, ...dimensions.points.map(({at}) => at),
     ...dimensions.spans.flatMap(({from, to}) => [from, to])] : [];
   if (plan) {
-    for (const {at: [x, y], radius} of dimensions.holeOutlines) {
+    const circles = dimensions.nominalCircle ? [dimensions.nominalCircle] : dimensions.holeOutlines;
+    for (const {at: [x, y], radius} of circles) {
       bounds.push([x - radius, y - radius], [x + radius, y + radius]);
     }
   }
@@ -1126,6 +1143,12 @@ function drawPrimitiveView(view, axes, moves, dimensions) {
     if (i) paths[rapid ? 'rapid' : 'cut'].push('M' + roundedPoint(points[i - 1]) + 'L' + roundedPoint(points[i]));
   });
   group.replaceChildren();
+  if (plan && dimensions.nominalCircle) {
+    const {at, radius} = dimensions.nominalCircle;
+    const [cx, cy] = project(at);
+    const [edge] = project([at[0] + radius, at[1]]);
+    svgNode(group, 'circle', {class: 'diagram-outline', cx, cy, r: Math.abs(edge - cx)});
+  }
   if (plan && dimensions.outline.length) {
     svgNode(group, 'polyline', {class: 'diagram-outline', points: dimensions.outline.map(roundedPoint).join(' ')});
   }
