@@ -39,6 +39,7 @@ const drawerDefaults = !compact.matches;
 let activeView = Number.isInteger(restored.activeView) && viewModes[restored.activeView] ?
   restored.activeView : viewModes.indexOf('top');
 let result, worldLow, worldHigh, grid, toolHeight, toolShape, currentTime = 0, frame = null, lastFrame;
+let showProgress = false;
 let fileHandle, fileName = typeof restored.fileName === 'string' ? restored.fileName : '';
 const panels = viewModes.map(createPanel);
 const viewTabs = panels.map((panel, index) => {
@@ -231,7 +232,9 @@ function rebuild(panel) {
     }
   }
   const middle = low.map((value, i) => (value + high[i]) / 2);
-  const scale = Math.min(505 / Math.max(high[0]-low[0], 0.001), 260 / Math.max(high[1]-low[1], 0.001));
+  const padding = byId('tool').checked ? Math.max(48, toolMarkerRadius(panel) + 8) : 48;
+  const scale = Math.min(Math.max(100, 600 - 2 * padding) / Math.max(high[0]-low[0], 0.001),
+    Math.max(100, 356 - 2 * padding) / Math.max(high[1]-low[1], 0.001));
   const transform = point => [300 + (point[0] - middle[0]) * scale, 188 - (point[1] - middle[1]) * scale];
   panel.fit = point => transform(project(point));
   panel.grids = gridLines.map(plane => {
@@ -243,11 +246,12 @@ function rebuild(panel) {
     return shape;
   });
   panel.arrows = arrows.map(segment => segment.map(transform));
-  panel.paths = projected.map(path => {
+  panel.pathPoints = projected.map(path => path.map(transform));
+  panel.paths = panel.pathPoints.map(path => {
     const shape = new Path2D();
     path.forEach((point, index) => {
-      if (index === 0) shape.moveTo(...transform(point));
-      else shape.lineTo(...transform(point));
+      if (index === 0) shape.moveTo(...point);
+      else shape.lineTo(...point);
     });
     return shape;
   });
@@ -267,13 +271,15 @@ function drawArrow(ctx, [start, end], axis) {
   ctx.stroke();
   ctx.fillText(letters[axis], end[0] + 8 * Math.cos(angle), end[1] + 8 * Math.sin(angle));
 }
+function toolMarkerRadius(panel) {
+  return 26 * panel.canvas.width / (panel.canvas.clientWidth || panel.canvas.width);
+}
 function drawTool(ctx, panel, point) {
   const tip = panel.fit(point);
   const projectedRim = toolShape.map(vertex => panel.fit(vertex.map((offset, axis) => point[axis] + offset)));
   const radius = Math.max(...projectedRim.map(([x, y]) => Math.hypot(x - tip[0], y - tip[1])));
   // Use a fixed display radius in every projection while keeping the tip on the path.
-  const displayWidth = panel.canvas.clientWidth || panel.canvas.width;
-  const markerRadius = 13 * panel.canvas.width / displayWidth;
+  const markerRadius = toolMarkerRadius(panel);
   const scale = radius > 0 ? markerRadius / radius : 1;
   const rim = projectedRim.map(([x, y]) => [tip[0] + (x - tip[0]) * scale, tip[1] + (y - tip[1]) * scale]);
   const center = rim.reduce(([x, y], vertex) => [x + vertex[0] / rim.length, y + vertex[1] / rim.length], [0, 0]);
@@ -319,6 +325,25 @@ function drawMetrics(panel, readout) {
     (peaks ? ' · Largest absolute values since start.' : ' · |XYZ| is the vector magnitude.') +
     ' Acceleration estimated over 0.1 s.';
 }
+function drawPathProgress(ctx, points, index, tip) {
+  ctx.strokeStyle = '#ff7474';
+  ctx.beginPath();
+  ctx.moveTo(...tip);
+  for (let i = index + 1; i < points.length; i++) ctx.lineTo(...points[i]);
+  ctx.stroke();
+
+  ctx.strokeStyle = '#fff';
+  ctx.beginPath();
+  ctx.moveTo(...points[0]);
+  for (let i = 1; i <= index; i++) ctx.lineTo(...points[i]);
+  ctx.lineTo(...tip);
+  ctx.stroke();
+}
+function updateProgressLegend() {
+  byId('model-legend').hidden = !result?.mechanics || showProgress;
+  byId('command-legend').parentElement.hidden = !result || (showProgress && !result.mechanics);
+  byId('progress-legend').hidden = !result || !showProgress;
+}
 function draw(panel) {
   const ctx = panel.canvas.getContext('2d');
   ctx.clearRect(0, 0, 600, 380);
@@ -347,9 +372,15 @@ function draw(panel) {
     ctx.strokeStyle = ctx.fillStyle = color;
     ctx.lineWidth = 2;
     ctx.setLineDash(field === 'command' && result.mechanics ? [5,4] : []);
-    ctx.stroke(shape);
+    const tip = panel.fit(sample[field]);
+    if (showProgress && index === 0) {
+      drawPathProgress(ctx, panel.pathPoints[index], readout.index, tip);
+      ctx.fillStyle = '#fff';
+    } else {
+      ctx.stroke(shape);
+    }
     ctx.beginPath();
-    ctx.arc(...panel.fit(sample[field]), 5, 0, Math.PI * 2);
+    ctx.arc(...tip, 5, 0, Math.PI * 2);
     ctx.fill();
   });
   ctx.fillStyle = '#d5e0ea';
@@ -498,6 +529,7 @@ function tick(timestamp) {
 function run(event, time) {
   event?.preventDefault();
   pause();
+  showProgress = false;
   previewedSource = program.value;
   refreshProgramLines();
   const programError = byId('program-error');
@@ -545,7 +577,7 @@ function run(event, time) {
   }
   byId('export').disabled = !result;
   const total = result?.samples.at(-1).time ?? 0;
-  byId('model-legend').hidden = !result?.mechanics;
+  updateProgressLegend();
   byId('command-legend').classList.toggle('dashed', Boolean(result?.mechanics));
   byId('timeline').max = total;
   for (const id of ['timeline', 'play', 'restart', 'finish']) byId(id).disabled = total === 0;
@@ -557,13 +589,22 @@ function run(event, time) {
 byId('settings').addEventListener('submit', run);
 byId('play').addEventListener('click', () => {
   if (frame !== null) { pause(); persist(); return; }
-  if (currentTime === result.samples.at(-1).time) seek(0);
+  showProgress = true;
+  updateProgressLegend();
+  seek(currentTime === result.samples.at(-1).time ? 0 : currentTime);
   byId('play').textContent = 'Pause';
   frame = requestAnimationFrame(tick);
 });
-byId('restart').addEventListener('click', () => { pause(); seek(0); persist(); });
-byId('finish').addEventListener('click', () => { pause(); seek(result.samples.at(-1).time); persist(); });
-byId('timeline').addEventListener('input', event => { pause(); seek(event.target.valueAsNumber); persist(); });
+function scrub(time) {
+  pause();
+  showProgress = true;
+  updateProgressLegend();
+  seek(time);
+  persist();
+}
+byId('restart').addEventListener('click', () => scrub(0));
+byId('finish').addEventListener('click', () => scrub(result.samples.at(-1).time));
+byId('timeline').addEventListener('input', event => scrub(event.target.valueAsNumber));
 byId('overlays').addEventListener('change', () => {
   updateGrid();
   updateTool();
@@ -590,7 +631,11 @@ compact.addEventListener('change', () => {
 });
 const viewportResize = new ResizeObserver(entries => {
   for (const {target, contentRect} of entries) {
-    if (contentRect.width > 0) draw(panels.find(panel => panel.canvas === target));
+    if (contentRect.width > 0) {
+      const panel = panels.find(item => item.canvas === target);
+      rebuild(panel);
+      draw(panel);
+    }
   }
 });
 for (const panel of panels) viewportResize.observe(panel.canvas);

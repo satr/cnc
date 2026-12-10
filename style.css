@@ -145,3 +145,17 @@ th .info[open] { display:block; }
 #primitive-fields label[hidden] { display: none; }
 #primitive-fields input, #primitive-fields select { box-sizing: border-box; width: 100%; }
 #primitive-message { display: block; overflow-wrap: anywhere; }
+
+#setup-panel table { table-layout: fixed; }
+#setup-panel th:first-child { width: 10%; }
+#setup-panel th:last-child { width: 29%; }
+#setup-panel th { overflow-wrap: anywhere; }
+#setup-panel td input, #setup-panel td select {
+  box-sizing: border-box;
+  width: 100%;
+  min-width: 0;
+  padding-inline: .2rem;
+}
+.progress-legend { display: flex; flex-wrap: wrap; gap: .3rem .75rem; }
+.legend-traveled { color: #fff; }
+.legend-remaining { color: #ff7474; }

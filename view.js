@@ -72,7 +72,7 @@
       const change = changes[indexAtTime(changes, point.time)];
       const index = indexAtTime(samples, point.time);
       const line = samples[index + 1]?.line ?? point.line;
-      return {point, line, position, maxPosition: peak(positionPeaks[index], position),
+      return {point, line, index, position, maxPosition: peak(positionPeaks[index], position),
         velocity: withMagnitude(change.velocity), maxVelocity: change.maxVelocity,
         acceleration: withMagnitude(change.acceleration), maxAcceleration: change.maxAcceleration};
     };
