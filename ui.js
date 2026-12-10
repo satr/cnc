@@ -147,7 +147,13 @@ function createPanel(view, index) {
     label.scope = 'row';
     label.textContent = text;
     row.append(label);
-    return Array.from({length: 4}, () => row.insertCell());
+    return Array.from({length: 4}, () => {
+      const current = document.createElement('span');
+      const peak = document.createElement('span');
+      peak.className = 'metric-peak';
+      row.insertCell().append(current, peak);
+      return {current, peak};
+    });
   });
   const note = document.createElement('small');
   metrics.append(command, description, table, note);
@@ -304,15 +310,23 @@ function draw(panel) {
   const line = readout.line;
   panel.command.textContent = line ? 'Line ' + line + ' · ' + result.sourceLines[line - 1] : 'Ready';
   panel.description.textContent = line ? result.lines[line - 1].description : '';
+  panel.command.title = panel.command.textContent;
+  panel.description.title = panel.description.textContent;
   const measures = [['position', 'maxPosition'], ['velocity', 'maxVelocity'], ['acceleration', 'maxAcceleration']];
-  const format = number => Math.abs(number) < 0.0005 ? '0' : Number(number.toFixed(3)).toString();
+  const format = number => {
+    const fixed = (Math.abs(number) < 0.0005 ? 0 : number).toFixed(3);
+    return fixed.length <= 7 ? fixed : number.toExponential(1).replace('e+', 'e');
+  };
   measures.forEach(([current, maximum], row) => {
     panel.values[row].forEach((cell, axis) => {
-      cell.textContent = format(readout[current][axis]) + ' / ' + format(readout[maximum][axis]);
+      cell.current.textContent = format(readout[current][axis]);
+      cell.peak.textContent = format(readout[maximum][axis]);
+      cell.current.title = String(readout[current][axis]);
+      cell.peak.title = String(readout[maximum][axis]);
     });
   });
   panel.note.textContent = (result.mechanics ? 'Modeled table' : 'Programmed path') +
-    ' · Current / peak magnitude since start. Acceleration is estimated over 0.1 s of program time.';
+    ' · Current above peak magnitude since start. Acceleration is estimated over 0.1 s of program time.';
   ctx.font = '15px system-ui';
   ctx.lineWidth = 0.65;
   ctx.setLineDash([]);

@@ -131,9 +131,13 @@ th .info[open] { display:block; }
 #editor-splitter { cursor: col-resize; touch-action: none; display: grid; place-items: center; }
 #editor-splitter::before { content: ''; width: 4px; height: 2rem; background: #8bc6ff; border-radius: 2px; }
 .view-metrics { padding: .35rem .65rem .6rem; font-size: .75rem; font-variant-numeric: tabular-nums; }
-.view-metrics p { margin: .15rem 0; overflow-wrap: anywhere; }
-.view-metrics table { margin: .35rem 0; table-layout: auto; }
-.view-metrics th:first-child { width: auto; }
+.view-metrics p { margin: .15rem 0; height: 1.4em; line-height: 1.4; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.view-metrics table { margin: .35rem 0; table-layout: fixed; }
+.view-metrics thead th:first-child { width: 23%; }
 .view-metrics th:last-child { width: auto; }
-.view-metrics td { overflow-wrap: anywhere; }
+.view-metrics thead th:not(:first-child) { text-align: right; }
+.view-metrics th { overflow-wrap: anywhere; }
+.view-metrics td { text-align: right; }
+.view-metrics td span { display: block; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.view-metrics .metric-peak { color: #b7c9db; }
 .view-metrics small { color: #b7c9db; }
