@@ -108,6 +108,7 @@ th .info[open] { display:block; }
 
 .editor-options { display:flex; flex-wrap:wrap; gap:.3rem 1rem; margin-top:.5rem; }
 .program-editor { display:grid; grid-template-columns: minmax(0, calc((100% - 24px) * var(--editor-ratio, .55))) 24px minmax(0, 1fr); margin-top:.5rem; }
+.program-editor.editor-only { grid-template-columns: minmax(0, 1fr); }
 .program-editor textarea, #program-lines {
   font: 16px/24px monospace;
   height: 12rem;
@@ -129,6 +130,7 @@ th .info[open] { display:block; }
 
 
 #editor-splitter { cursor: col-resize; touch-action: none; display: grid; place-items: center; }
+#editor-splitter[hidden], #program-lines[hidden] { display: none; }
 #editor-splitter::before { content: ''; width: 4px; height: 2rem; background: #8bc6ff; border-radius: 2px; }
 .view-metrics { padding: .35rem .65rem .6rem; font-size: .75rem; font-variant-numeric: tabular-nums; }
 .view-metrics p { margin: .15rem 0; height: 1.4em; line-height: 1.4; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }

@@ -394,8 +394,6 @@ function draw(panel) {
     ctx.arc(...tip, 5, 0, Math.PI * 2);
     ctx.fill();
   });
-  ctx.fillStyle = '#d5e0ea';
-  ctx.fillText(viewNames[panel.select.value], 16, 358);
   if (byId('tool').checked) drawTool(ctx, panel, result.mechanics ? sample.table : sample.command);
 }
 const program = byId('program');
@@ -410,6 +408,15 @@ function syncProgramScroll() {
 function refreshProgramLines() {
   const numbers = byId('line-numbers').checked;
   const descriptions = byId('line-descriptions').checked;
+  const showAnnotations = numbers || descriptions;
+  program.parentElement.classList.toggle('editor-only', !showAnnotations);
+  lineDisplay.hidden = !showAnnotations;
+  splitter.hidden = !showAnnotations;
+  activeLine = 0;
+  if (!showAnnotations) {
+    lineDisplay.replaceChildren();
+    return;
+  }
   const rows = document.createDocumentFragment();
   const ddcsOnly = byId('command-set').value === 'ddcs';
   for (const {line, description, unsupported} of DdcsModel.programLines(program.value, ddcsOnly)) {
@@ -431,7 +438,6 @@ function refreshProgramLines() {
     rows.append(row);
   }
   lineDisplay.replaceChildren(rows);
-  activeLine = 0;
   syncProgramScroll();
 }
 
