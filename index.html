@@ -4,12 +4,12 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>DDCS NC Simulator</title>
-  <link rel="stylesheet" href="style.css?v=editor-only">
+  <link rel="stylesheet" href="style.css?v=primitive-help">
   <script defer src="model.js?v=primitives"></script>
   <script defer src="view.js?v=path-progress"></script>
   <script defer src="settings.js"></script>
   <script defer src="primitives.js?v=editor-actions"></script>
-  <script defer src="ui.js?v=editor-only"></script>
+  <script defer src="ui.js?v=primitive-help"></script>
 </head>
 <body>
   <main>
@@ -125,10 +125,12 @@ M30</textarea>
         <summary>NC primitives</summary>
         <p>Generated paths use absolute XY coordinates in millimeters and your clearance Z. For a perimeter one tool diameter wide, turn off Retract between passes to descend along the contour.</p>
         <label>Primitive <select id="primitive-type"></select></label>
+        <span data-help-label="Primitive" data-help="Choose the shape or program template to insert. Each shape remembers its own settings."></span>
         <div id="primitive-fields"></div>
         <button id="primitive-default" type="button" hidden>Load default</button>
         <button id="primitive-insert" type="button">Insert into program</button>
         <label><input id="primitive-as-program" type="checkbox"> As program</label>
+        <span data-help-label="As program" data-help="Replace the editor contents with the selected shape between the saved start and end templates. Undo can restore the previous text."></span>
         <output id="primitive-message" role="status"></output>
       </details>
       <details id="setup-panel" class="control-card" open>

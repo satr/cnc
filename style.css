@@ -144,7 +144,7 @@ th .info[open] { display:block; }
 .view-metrics small { color: #b7c9db; }
 #primitive-fields { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 8rem), 1fr)); gap: .45rem; margin-top: .5rem; }
 #primitive-fields label { display: grid; gap: .2rem; }
-#primitive-fields label[hidden] { display: none; }
+#primitive-fields .primitive-field[hidden] { display: none; }
 #primitive-fields input, #primitive-fields select { box-sizing: border-box; width: 100%; }
 #primitive-message { display: block; overflow-wrap: anywhere; }
 
@@ -168,3 +168,10 @@ th .info[open] { display:block; }
 .editor-actions { display: flex; flex-wrap: wrap; gap: .25rem; margin-top: .5rem; }
 .editor-actions button { margin: 0; }
 #editor-message { display: block; font-size: .9rem; }
+
+.primitive-field { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: start; gap: .25rem; }
+.primitive-field > .info { display: contents; }
+.primitive-field > .info > summary { grid-column: 2; grid-row: 1; }
+.primitive-field > .info:not([open]) > span { display: none; }
+.primitive-field > .info > span { grid-column: 1 / -1; max-width: none; }
+.primitive-field > .info::details-content { grid-column: 1 / -1; }

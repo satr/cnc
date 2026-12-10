@@ -755,16 +755,19 @@ const viewportResize = new ResizeObserver(entries => {
 });
 for (const panel of panels) viewportResize.observe(panel.canvas);
 window.addEventListener('pagehide', persist);
-for (const anchor of document.querySelectorAll('[data-help]')) {
+function makeInfo(label, text) {
   const detail = document.createElement('details');
   const button = document.createElement('summary');
   const explanation = document.createElement('span');
   detail.className = 'info';
   button.textContent = 'ⓘ';
-  button.setAttribute('aria-label', 'Show explanation');
-  explanation.textContent = anchor.dataset.help;
+  button.setAttribute('aria-label', label ? 'About ' + label : 'Show explanation');
+  explanation.textContent = text;
   detail.append(button, explanation);
-  anchor.replaceWith(detail);
+  return detail;
+}
+for (const anchor of document.querySelectorAll('[data-help]')) {
+  anchor.replaceWith(makeInfo(anchor.dataset.helpLabel, anchor.dataset.help));
 }
 const ncFileTypes = [{description:'NC programs', accept:{'text/plain':['.nc', '.gcode', '.txt']}}];
 function selectFile(handle, name, status) {
@@ -831,6 +834,45 @@ function primitiveInput() {
   return Object.fromEntries([...primitiveFields.querySelectorAll('[data-primitive]')].map(control =>
     [control.dataset.primitive, control.type === 'checkbox' ? control.checked : control.value]));
 }
+const primitiveHelp = {
+  template: 'NC lines to put at the file boundary. The start typically sets units, coordinate mode and work offset. The end typically stops the program. Load default restores the built-in lines for this command set.',
+  w: 'Distance along X from the lower-left corner to the right edge, in mm. For a hole pattern, this is the X spacing between the corner holes.',
+  h: 'Distance along Y from the lower-left corner to the top edge, in mm. For a hole pattern, this is the Y spacing between the corner holes.',
+  endX: 'Absolute X coordinate of the end of the line or the last hole in a row, in mm. Together with the start, it sets the direction and length.',
+  endY: 'Absolute Y coordinate of the end of the line or the last hole in a row, in mm. Together with the start, it sets the direction and length.',
+  mode: 'Perimeter follows the outline, pocket clears inside it, and facing sweeps the surface and extends over the edge.',
+  tool: 'Cutter diameter in mm. It determines the tool-center offsets for wider cuts, pockets and facing. It also limits the stepover.',
+  width: 'Total width of the band cut along the outline, in mm. It must be at least the tool diameter. A wider band needs multiple paths.',
+  stepOver: 'Maximum sideways spacing between neighboring cuts, in mm. Smaller spacing adds more paths. It must be no greater than the tool diameter.',
+  retractBetween: 'Keep checked for flat depth passes with a return to Clearance Z. Turn off to descend along the contour without lifting. Available for a perimeter exactly one tool diameter wide.',
+  surface: 'Work Z coordinate of the top surface, in mm. The cut ends at Surface Z minus Total depth.',
+  clearance: 'Work Z height used for rapid travel between cuts, in mm. It must be above Surface Z and should clear the stock and fixtures.',
+  depth: 'Positive distance to cut below Surface Z, in mm. Together with the maximum depth per pass, it determines the number of passes.',
+  stepDown: 'Most the tool can move deeper per pass or ramp lap, in mm. A smaller value adds passes. The final depth stays the same.',
+  feed: 'Programmed speed along the cutting path, in mm/min. Also used for a sloped move along the contour.',
+  plunge: 'Programmed speed for a straight downward move in Z, in mm/min. Also used for drilling at each hole location.',
+  radius: 'Distance from the center to the curve or hole locations, in mm. In a spiral it sets the starting distance from the center.',
+  endRadius: 'Distance from the center at the end of the spiral, in mm. A larger value than Start radius makes the spiral expand.',
+  angle: 'Angle of the first point, in degrees. Zero places it on the +X side of the center. Positive angles turn toward +Y.',
+  sweep: 'Total angle traveled by the arc. Positive is counterclockwise, negative is clockwise. A full turn is 360 degrees.',
+  tolerance: 'Maximum gap in mm between a segmented curve and its straight approximations. Smaller values make the curve smoother and add NC lines.',
+  arcOutput: 'Segments uses short G1 moves. Native XY writes a G2 or G3 arc with I/J center offsets. The DDCS post profile uses segments.',
+  layout: 'Choose a single hole, a row between two endpoints, evenly spaced holes around a circle, or four holes at the corners of a rectangle.',
+  count: 'Number of holes in a row or around the circle. A row includes both endpoints. More holes reduce the spacing.',
+  turns: 'Number of revolutions. Positive is counterclockwise, negative is clockwise. More turns spread the radius change over a longer path.',
+  spiralMode: 'Planar keeps Z constant for each pass. Helical changes Z gradually while following the spiral.'
+};
+
+function coordinateHelp(type, layout, axis) {
+  const anchor = {
+    rectangle: 'the lower-left corner',
+    line: 'the start of the line',
+    holes: {single: 'the hole center', row: 'the first hole', circle: 'the center of the hole circle',
+      corners: 'the lower-left corner hole'}[layout]
+  }[type] || 'the center of the shape';
+  return 'Absolute ' + axis.toUpperCase() + ' coordinate of ' + anchor + ', in mm from the work origin.';
+}
+
 function updatePrimitiveFields() {
   const values = primitiveInput();
   for (const control of primitiveFields.querySelectorAll('[data-primitive]')) {
@@ -840,7 +882,9 @@ function updatePrimitiveFields() {
       radius: ['circle'], angle: ['circle'], w: ['corners'], h: ['corners']};
     const eligible = DdcsPrimitives.canRampContour(type, values);
     if (id === 'retractBetween') control.disabled = !eligible;
-    control.parentElement.hidden = (id === 'stepOver' && eligible) || (id === 'width' && values.mode !== 'perimeter') ||
+    const field = control.closest('.primitive-field');
+    if (id === 'x' || id === 'y') field.querySelector('.info > span').textContent = coordinateHelp(type, values.layout, id);
+    field.hidden = (id === 'stepOver' && eligible) || (id === 'width' && values.mode !== 'perimeter') ||
       (type === 'holes' && Object.hasOwn(layoutFields, id) && !layoutFields[id].includes(values.layout)) ||
       (id === 'arcOutput' && byId('command-set').value === 'ddcs');
   }
@@ -854,6 +898,8 @@ function renderPrimitive() {
   primitiveMessage.textContent = '';
   for (const {id, label, value, options} of fields || [{id: 'template', label: 'Template commands', value: template}]) {
     const control = document.createElement(template ? 'textarea' : options ? 'select' : 'input');
+    const field = document.createElement('div');
+    field.className = 'primitive-field';
     const wrapper = document.createElement('label');
     if (typeof value === 'boolean') {
       control.type = 'checkbox';
@@ -867,7 +913,8 @@ function renderPrimitive() {
     control.dataset.primitive = id;
     if (options) for (const option of options) control.add(new Option(option, option));
     if (control.type !== 'checkbox') control.value = saved[id] ?? value;
-    primitiveFields.append(wrapper);
+    field.append(wrapper, makeInfo(label, primitiveHelp[id] || ''));
+    primitiveFields.append(field);
   }
   updatePrimitiveFields();
 }
