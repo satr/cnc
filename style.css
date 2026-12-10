@@ -115,15 +115,15 @@ th .info[open] { display:block; }
   margin: 0;
   box-sizing: border-box;
 }
-.program-editor textarea { flex:1; min-width:0; resize:none; }
-#program-lines { overflow:hidden; border:1px solid #627d96; flex:none; }
+.program-editor textarea { flex: 0 0 55%; min-width: 0; resize: none; }
+#program-lines { overflow: auto hidden; border: 1px solid #627d96; flex: 1; min-width: 0; }
 #program-lines > div { height:24px; display:flex; gap:.6rem; white-space:nowrap; }
 #program-lines .line-number { min-width:2ch; text-align:right; }
-#program-lines .line-description { font-size:.75em; max-width:9ch; overflow:hidden; text-overflow:ellipsis; }
+#program-lines .line-description { font-size:.75em; flex: none; }
 #program-lines .active { background:#294d6a; color:white; }
 #program-error { color:#fa988b; margin:.4rem 0; }
-@media (min-width:761px) {
-  #program-lines .line-description { max-width:22ch; }
-}
-#program-lines { position:relative; min-width: 4px; }
+#program-lines .unsupported { color: #fa988b; }
+#program-lines { position:relative; }
 #program-lines:has(> div:empty) { padding-inline:0; }
+#program-lines::after { content: ''; display: block; height: 24px; }
+.editor-options input[type="range"] { width: 7rem; vertical-align: middle; }

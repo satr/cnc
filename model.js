@@ -5,18 +5,44 @@
   const header = ['G21', 'G90', 'G54'];
   const coordinate = /^([XYZF])([+-]?(?:\d+(?:\.\d+)?|\.\d+))$/;
 
-  const operations = {
-    G21: 'Millimeters', G90: 'Absolute coordinates', G54: 'Work offset',
-    G0: 'Rapid move', G1: 'Feed move', M30: 'End program'
+  const ddcsOperations = {
+    G0: 'Rapid move', G1: 'Feed move', G4: 'Dwell', G21: 'Millimeters',
+    G54: 'Work offset 1', G90: 'Absolute coordinates', M3: 'Start spindle clockwise',
+    M5: 'Stop spindle', M30: 'End program'
   };
+  const otherOperations = {
+    G2: 'Clockwise arc', G3: 'Counterclockwise arc', G7: 'Diameter mode', G8: 'Radius mode',
+    G10: 'Set programmable data', G15: 'Cartesian coordinates', G16: 'Polar coordinates',
+    G17: 'XY plane', G18: 'XZ plane', G19: 'YZ plane', G20: 'Inches',
+    G28: 'Return to reference point', G30: 'Return to secondary reference point',
+    G31: 'Probe move', G32: 'Threading move', G33: 'Synchronized threading',
+    G40: 'Cancel radius compensation', G41: 'Left radius compensation',
+    G42: 'Right radius compensation', G43: 'Apply tool length offset', G49: 'Cancel tool length offset',
+    G52: 'Local coordinate shift', G53: 'Machine coordinates', G55: 'Work offset 2',
+    G56: 'Work offset 3', G57: 'Work offset 4', G58: 'Work offset 5', G59: 'Work offset 6',
+    G61: 'Exact stop mode', G64: 'Continuous path mode', G68: 'Rotate coordinates',
+    G69: 'Cancel coordinate rotation', G73: 'Peck drilling', G74: 'Left-hand tapping',
+    G76: 'Threading cycle', G80: 'Cancel canned cycle', G81: 'Drilling cycle',
+    G82: 'Drilling with dwell', G83: 'Deep-hole peck drilling', G84: 'Right-hand tapping',
+    G91: 'Incremental coordinates', G92: 'Set current coordinates',
+    G94: 'Feed per minute', G95: 'Feed per revolution', G96: 'Constant surface speed',
+    G97: 'Fixed spindle speed', G98: 'Return to initial level (DDCS cycle)',
+    G99: 'Return to R level (DDCS cycle)', G128: 'Home selected axes',
+    M0: 'Program stop', M1: 'Optional stop', M2: 'End program', M4: 'Start spindle counterclockwise',
+    M6: 'Change tool', M7: 'Mist coolant on', M8: 'Flood coolant on', M9: 'Coolant off',
+    M10: 'Lubrication on', M11: 'Lubrication off', M19: 'Orient spindle', M29: 'Select rigid tapping',
+    M47: 'Repeat program', M98: 'Call subprogram', M99: 'Return from subprogram',
+    M105: 'Home X', M106: 'Home Y', M107: 'Home Z', M108: 'Home A'
+  };
+  const wordPattern = /([A-Z])([+-]?(?:\d+(?:\.\d*)?|\.\d+))|[^\s]+?/g;
 
-  const ddcsCommands = new Set('G0 G1 G4 G21 G54 G90 M3 M5 M30'.split(' '));
-  const otherCommands = new Set((
-    'G2 G3 G7 G8 G10 G15 G16 G17 G18 G19 G20 G28 G30 G31 G32 G33 G40 G41 G42 G43 G49 ' +
-    'G52 G53 G55 G56 G57 G58 G59 G61 G64 G68 G69 G73 G74 G76 G80 G81 G82 G83 G84 G91 G92 ' +
-    'G94 G95 G96 G97 G98 G99 G128 M0 M1 M2 M4 M6 M7 M8 M9 M10 M11 M19 M29 M47 M98 M99 ' +
-    'M105 M106 M107 M108'
-  ).split(' '));
+  function supportsWord(address, code, ddcsOnly) {
+    if (address === 'G' || address === 'M') {
+      return Object.hasOwn(ddcsOperations, code) || (!ddcsOnly && Object.hasOwn(otherOperations, code));
+    }
+    const addresses = ddcsOnly ? 'NXYZFSP' : 'NXYZFSPAIJKRUVWQHDT';
+    return Boolean(address && addresses.includes(address));
+  }
 
   function uncomment(raw) {
     let depth = 0;
@@ -36,30 +62,33 @@
   }
 
   function validateCommands(source, ddcsOnly = false) {
-    const addresses = ddcsOnly ? 'NXYZFSP' : 'NXYZFSPAIJKRUVWQHDT';
     for (const [index, raw] of source.split(/\r?\n/).entries()) {
       const {text, unclosed} = uncomment(raw);
       const location = ' at line ' + (index + 1) + '.';
       if (unclosed) throw new Error('Unclosed comment' + location);
       if (text === '%') continue;
-      const words = text.matchAll(/([A-Z])([+-]?(?:\d+(?:\.\d*)?|\.\d+))|[^\s]+?/g);
-      for (const [word, address, value] of words) {
-        const code = address + Number(value);
-        const known = address === 'G' || address === 'M' ?
-          ddcsCommands.has(code) || (!ddcsOnly && otherCommands.has(code)) :
-          Boolean(address && addresses.includes(address));
-        if (!known) throw new Error('Word ' + (address ? word : text) + ' is outside the selected command set' + location);
+      for (const [word, address, value] of text.matchAll(wordPattern)) {
+        if (!supportsWord(address, address + Number(value), ddcsOnly)) throw new Error('Word ' + (address ? word : text) + ' is outside the selected command set' + location);
       }
     }
   }
 
-  function programLines(source) {
+  function programLines(source, ddcsOnly = false) {
     return source.split(/\r?\n/).map((raw, index) => {
-      const text = uncomment(raw).text.replace(/^N\d+(?=\s|[GM]|$)\s*/, '');
-      const code = text.split(/\s+/, 1)[0];
-      const description = Object.hasOwn(operations, code) ? operations[code] :
-        text ? 'Unsupported block' : raw.trim() ? 'Comment' : '';
-      return {text, line: index + 1, description};
+      const {text: block, unclosed} = uncomment(raw);
+      const text = block.replace(/^N\d+(?=\s|[GM]|$)\s*/, '');
+      const words = [...text.matchAll(wordPattern)];
+      const descriptions = words.flatMap(([, address, value]) => {
+        if (!['G', 'M', 'T'].includes(address)) return [];
+        const code = address + Number(value);
+        return [address === 'T' ? 'Select tool ' + Number(value) :
+          ddcsOperations[code] || otherOperations[code] || 'Unknown ' + code];
+      });
+      const unsupported = unclosed || (text !== '%' && words.some(([, address, value]) =>
+        !supportsWord(address, address + Number(value), ddcsOnly)));
+      const description = descriptions.join(' · ') || (text === '%' ? 'Program delimiter' :
+        text ? 'Parameters' : raw.trim() ? 'Comment' : '');
+      return {text, line: index + 1, description, unsupported};
     });
   }
 

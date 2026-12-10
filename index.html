@@ -86,9 +86,9 @@
         <div class="editor-options">
           <label><input id="line-numbers" type="checkbox" checked> Line numbers</label>
           <label><input id="line-descriptions" type="checkbox" checked> Operations</label>
+          <label>Editor width <input id="editor-width" type="range" min="25" max="90" value="55"></label>
         </div>
         <div class="program-editor">
-          <div id="program-lines" aria-label="Program line information"></div>
           <textarea id="program" wrap="off" aria-describedby="program-error" aria-label="NC program text" autocapitalize="off" autocomplete="off" required spellcheck="false">G21
 G90
 G54
@@ -99,6 +99,7 @@ G1 X10 Y0 Z1 F60
 G1 X15 Y-2 F60
 G1 X20 Y0 Z2 F60
 M30</textarea>
+          <div id="program-lines" aria-label="Program line information"></div>
         </div>
         <p id="program-error" role="status" hidden></p>
         <button type="submit">Preview edits</button>

@@ -27,7 +27,7 @@ const compactViewNames = {front:'Front', top:'Top', right:'Right', orbit:'3D'};
 const viewModes = Object.keys(viewNames);
 const axisColors = ['#fa988b', '#a8d690', '#8bc6ff'];
 const toolRotationIds = ['tool-rotation-x', 'tool-rotation-y', 'tool-rotation-z'];
-const fields = ['line-numbers', 'line-descriptions', 'ddcs-commands', 'rapid', 'speed', 'mechanics', 'grid-x', 'grid-y', 'grid-z', 'axis-arrows', 'tool',
+const fields = ['line-numbers', 'line-descriptions', 'editor-width', 'ddcs-commands', 'rapid', 'speed', 'mechanics', 'grid-x', 'grid-y', 'grid-z', 'axis-arrows', 'tool',
   'grid-step', 'tool-direction', ...toolRotationIds];
 let storage;
 try { storage = globalThis.localStorage; } catch { /* Local storage may be disabled. */ }
@@ -312,7 +312,8 @@ function refreshProgramLines() {
   const numbers = byId('line-numbers').checked;
   const descriptions = byId('line-descriptions').checked;
   const rows = document.createDocumentFragment();
-  for (const {line, description} of DdcsModel.programLines(program.value)) {
+  const ddcsOnly = byId('ddcs-commands').checked;
+  for (const {line, description, unsupported} of DdcsModel.programLines(program.value, ddcsOnly)) {
     const row = document.createElement('div');
     if (numbers) {
       const number = document.createElement('span');
@@ -323,8 +324,9 @@ function refreshProgramLines() {
     if (descriptions) {
       const label = document.createElement('span');
       label.className = 'line-description';
-      label.textContent = description;
-      label.title = description;
+      label.textContent = description + (unsupported ? ' (not supported)' : '');
+      label.title = label.textContent;
+      label.classList.toggle('unsupported', unsupported);
       row.append(label);
     }
     rows.append(row);
@@ -355,14 +357,19 @@ program.addEventListener('input', () => {
   byId('program-error').hidden = true;
   byId('play').disabled = program.value !== previewedSource || !(Number(byId('timeline').max) > 0);
 });
-for (const id of ['line-numbers', 'line-descriptions']) {
-  byId(id).addEventListener('change', () => {
-    const line = activeLine;
-    refreshProgramLines();
-    highlightProgramLine(line);
-    persist();
-  });
+function refreshProgramAnnotations() {
+  const line = activeLine;
+  refreshProgramLines();
+  highlightProgramLine(line);
 }
+
+for (const id of ['line-numbers', 'line-descriptions']) {
+  byId(id).addEventListener('change', refreshProgramAnnotations);
+}
+function updateEditorWidth() {
+  program.style.flexBasis = byId('editor-width').value + '%';
+}
+byId('editor-width').addEventListener('input', updateEditorWidth);
 
 function seek(time) {
   currentTime = time;
@@ -563,6 +570,7 @@ function updateCommandSet() {
   const ddcsOnly = byId('ddcs-commands').checked;
   byId('all-commands').checked = !ddcsOnly;
   byId('command-set-name').textContent = ddcsOnly ? 'DDCS V4.1' : 'All commands';
+  refreshProgramAnnotations();
 }
 
 byId('ddcs-commands').addEventListener('change', updateCommandSet);
@@ -616,6 +624,7 @@ byId('export').addEventListener('click', () => {
   downloadText(rows.join('\n') + '\n', 'ddcs-simulation.csv', 'text/csv');
 });
 restore();
+updateEditorWidth();
 updateCommandSet();
 updateMechanics();
 run(undefined, restored.time);
