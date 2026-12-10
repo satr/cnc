@@ -4,12 +4,12 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>DDCS NC Simulator</title>
-  <link rel="stylesheet" href="style.css?v=dimension-leaders">
+  <link rel="stylesheet" href="style.css?v=rectangle-drawing">
   <script defer src="model.js?v=primitives"></script>
   <script defer src="view.js?v=path-progress"></script>
   <script defer src="settings.js"></script>
   <script defer src="primitives.js?v=hole-methods"></script>
-  <script defer src="ui.js?v=compact-dimension-labels"></script>
+  <script defer src="ui.js?v=rectangle-drawing"></script>
 </head>
 <body>
   <main>
@@ -139,7 +139,7 @@ M30</textarea>
         <span data-help-label="As program" data-help="Replace the editor contents with the selected shape between the saved start and end templates. Undo can restore the previous text."></span>
         <output id="primitive-message" role="status"></output>
         </div>
-        <figure id="primitive-diagram" data-center="Center" data-start="Start" data-end="End" data-floor="Final Z" aria-labelledby="primitive-diagram-title">
+        <figure id="primitive-diagram" data-center="Center" data-start="Start" data-end="End" data-floor="Final Z" data-step="Step down" data-height="Height" data-diameter="Hole Ø" data-sweep="Sweep" aria-labelledby="primitive-diagram-title">
           <figcaption id="primitive-diagram-title">Primitive drawing</figcaption>
           <div class="primitive-diagram-key"><span class="legend-command">Cut</span><span class="diagram-rapid">Rapid travel</span></div>
           <svg id="primitive-plan" viewBox="0 0 360 236" role="img" aria-labelledby="primitive-plan-title">
