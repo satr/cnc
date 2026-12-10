@@ -1,0 +1,113 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>DDCS NC Simulator</title>
+  <link rel="stylesheet" href="style.css">
+  <script defer src="model.js"></script>
+  <script defer src="view.js"></script>
+  <script defer src="settings.js"></script>
+  <script defer src="ui.js"></script>
+</head>
+<body>
+  <main>
+    <h1>DDCS NC Simulator</h1>
+    <p>Inspect a local NC program in four synchronized views. Playback uses idealized programmed timing.</p>
+    <section id="workspace">
+      <div class="workspace-toolbar">
+        <button id="quick-open" type="button">Open NC</button>
+        <p id="status" role="status"></p>
+      </div>
+      <div class="legend" aria-label="Toolpath legend">
+        <span id="command-legend" class="legend-command">Programmed path</span>
+        <span id="model-legend" class="legend-model" hidden>Modeled table path</span>
+      </div>
+      <nav id="view-tabs" class="view-tabs" aria-label="Visible view"></nav>
+      <div id="views" class="view-grid"></div>
+      <div class="playback">
+        <button id="play" type="button" disabled>Play</button>
+        <button id="restart" type="button" disabled>Jump to start</button>
+        <button id="finish" type="button" disabled>Jump to end</button>
+        <label>Speed <select id="speed"><option value="0.25">0.25×</option><option value="0.5">0.5×</option><option value="1" selected>1× real time</option><option value="2">2×</option><option value="5">5×</option><option value="10">10×</option></select></label>
+        <output id="clock">0.00 / 0.00 s</output>
+      </div>
+      <input id="timeline" type="range" min="0" max="0" value="0" step="any" disabled aria-label="Program time">
+      <details id="display-panel" class="display-panel" open>
+        <summary>View overlays</summary>
+        <div id="overlays">
+        <label><input id="grid-x" type="checkbox"> X=0</label>
+        <label><input id="grid-y" type="checkbox"> Y=0</label>
+        <label><input id="grid-z" type="checkbox"> Z=0</label>
+        <label><input id="axis-arrows" type="checkbox" checked> Axis arrows</label>
+        <label><input id="tool" type="checkbox"> Tool cone</label>
+        <label>Grid step (mm) <input id="grid-step" type="text" inputmode="decimal" placeholder="Auto"></label>
+        <output id="grid-status" aria-live="polite"></output>
+        <div class="tool-pose">
+          <label>Tool direction
+            <select id="tool-direction">
+              <option value="-Z">−Z (down)</option><option value="+Z">+Z (up)</option>
+              <option value="-Y">−Y</option><option value="+Y">+Y</option>
+              <option value="-X">−X</option><option value="+X">+X</option>
+            </select>
+          </label>
+          <label>Rotate X° <input id="tool-rotation-x" type="text" inputmode="decimal" value="0"></label>
+          <label>Rotate Y° <input id="tool-rotation-y" type="text" inputmode="decimal" value="0"></label>
+          <label>Rotate Z° <input id="tool-rotation-z" type="text" inputmode="decimal" value="0"></label>
+          <span data-help="Choose where the cone tip points. Extra rotations apply about the fixed world axes in X, Y, Z order. The tip stays on the path. Spin around a cone's own centerline looks the same."></span>
+          <output id="tool-status" aria-live="polite"></output>
+        </div>
+        </div>
+      </details>
+      <p><span id="summary" aria-live="polite"></span>
+        <span data-help="Each change from positive to negative motion (or the reverse) is counted once per axis. With backlash modeling enabled, the first move is compared to the selected start approach. Paired error compares commanded and modeled coordinates at the same estimated time."></span>
+      </p>
+      <div class="reversal-heading">
+        <details id="reversal-details"><summary>Where axes reverse</summary><pre id="reversals"></pre></details>
+        <span data-help="Lists the NC line, axis and estimated time of each direction change. These are places to inspect for backlash effects. An axis can reverse while another keeps moving."></span>
+      </div>
+    </section>
+    <form id="settings" novalidate>
+      <details id="program-panel" class="control-card" open>
+        <summary>NC program</summary>
+        <div class="file-actions">
+          <button id="open" type="button">Open</button>
+          <button id="save" type="button" disabled>Save</button>
+          <button id="save-as" type="button">Save As</button>
+          <input id="file" type="file" accept=".nc,.txt,.gcode" hidden aria-label="Open local NC file">
+          <output id="file-status" aria-live="polite"></output>
+        </div>
+        <textarea id="program" aria-label="NC program text" autocapitalize="off" autocomplete="off" required spellcheck="false">G21
+G90
+G54
+G0 Z2
+G1 Z0 F60
+G1 X5 Y2 F60
+G1 X10 Y0 Z1 F60
+G1 X15 Y-2 F60
+G1 X20 Y0 Z2 F60
+M30</textarea>
+        <button type="submit">Preview edits</button>
+      </details>
+      <details id="setup-panel" class="control-card" open>
+        <summary>Machine setup and backlash</summary>
+        <label><input id="mechanics" type="checkbox"> Model mechanical backlash</label>
+        <table>
+          <thead><tr>
+            <th>Axis</th>
+            <th>Start position (mm) <span data-help="The starting X/Y/Z position in G54. Use the preset from the post log. The simulator starts there without adding a positioning move."></span></th>
+            <th>Backlash (mm) <span data-help="The full mechanical gap the drive must take up when it reverses. This value affects only the optional table model."></span></th>
+            <th>Start approach <span data-help="The direction of the last physical move used to reach the start position. It tells the optional model which side of the gap is already engaged."></span></th>
+          </tr></thead>
+          <tbody id="axes"></tbody>
+        </table>
+        <label>Rapid speed (mm/min) <input id="rapid" type="text" inputmode="decimal" value="200" required></label>
+        <span data-help="The assumed speed of G0 moves. It changes estimated playback time, not path geometry. G1 moves use the F value in the program."></span>
+        <button>Applay</button>
+        <button id="export" type="button" disabled>Export CSV</button>
+        <span data-help="Downloads estimated time, NC line number, commanded XYZ and modeled table XYZ (mm) at block ends and backlash contact transitions. Open it in a spreadsheet or compare it with measured coordinates. With the model off, both XYZ sets match."></span>
+      </details>
+    </form>
+  </main>
+</body>
+</html>

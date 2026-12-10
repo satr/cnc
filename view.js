@@ -1,0 +1,80 @@
+// SPDX-License-Identifier: Apache-2.0
+(function () {
+  'use strict';
+  function project(point, view, yaw = 0, pitch = 0) {
+    const [x, y, z] = point;
+    if (view === 'front') return [x, z];
+    if (view === 'top') return [x, y];
+    if (view === 'right') return [y, z];
+    if (view !== 'orbit') throw new Error('Unsupported viewport.');
+    const depth = x * Math.sin(yaw) + y * Math.cos(yaw);
+    return [x * Math.cos(yaw) - y * Math.sin(yaw), z * Math.cos(pitch) - depth * Math.sin(pitch)];
+  }
+
+  function atTime(samples, requestedTime) {
+    const time = Math.max(0, Math.min(requestedTime, samples.at(-1).time));
+    let low = 0;
+    let high = samples.length - 1;
+    while (low < high) {
+      const middle = Math.ceil((low + high) / 2);
+      if (samples[middle].time <= time) low = middle;
+      else high = middle - 1;
+    }
+    const a = samples[low], b = samples[low + 1];
+    if (!b || time === a.time) return a;
+    const fraction = (time - a.time) / (b.time - a.time);
+    const interpolate = (from, to) => from.map((value, i) => value + fraction * (to[i] - value));
+    return {time, line: b.line, command: interpolate(a.command, b.command), table: interpolate(a.table, b.table)};
+  }
+
+  function gridBounds(low, high, requestedStep) {
+    const span = Math.max(0.001, ...high.map((value, i) => Math.max(0, value) - Math.min(0, low[i])));
+    const target = span / 12;
+    const decade = 10 ** Math.floor(Math.log10(target));
+    const automatic = [1, 2, 5, 10].find(factor => factor * decade >= target) * decade;
+    const stride = Math.max(1, Math.ceil(span / 120 / requestedStep));
+    const step = requestedStep > 0 && Number.isFinite(stride) ? requestedStep * stride : automatic;
+    const first = low.map(value => Math.min(-1, Math.floor(value / step)));
+    const last = high.map(value => Math.max(1, Math.ceil(value / step)));
+    return {step, first, last};
+  }
+
+  function planeGrid(axis, {step, first, last}) {
+    const [u, v] = [0, 1, 2].filter(index => index !== axis);
+    const segments = [];
+    for (const [fixed, varying] of [[u, v], [v, u]]) {
+      for (let tick = first[fixed]; tick <= last[fixed]; tick++) {
+        const start = [0, 0, 0], end = [0, 0, 0];
+        start[fixed] = end[fixed] = tick * step;
+        start[varying] = first[varying] * step;
+        end[varying] = last[varying] * step;
+        segments.push([start, end]);
+      }
+    }
+    return segments;
+  }
+
+  const toolPresets = {'-Z':[0,0,0], '+Z':[180,0,0], '-X':[0,90,0], '+X':[0,-90,0],
+    '-Y':[-90,0,0], '+Y':[90,0,0]};
+
+  function rotate([x, y, z], angles) {
+    const [a, b, c] = angles.map(degrees => (degrees % 360) * Math.PI / 180);
+    [y, z] = [y * Math.cos(a) - z * Math.sin(a), y * Math.sin(a) + z * Math.cos(a)];
+    [x, z] = [x * Math.cos(b) + z * Math.sin(b), -x * Math.sin(b) + z * Math.cos(b)];
+    return [x * Math.cos(c) - y * Math.sin(c), x * Math.sin(c) + y * Math.cos(c), z];
+  }
+
+  function toolRim(tip, height, radius, direction = '-Z', angles = [0,0,0]) {
+    const preset = toolPresets[direction];
+    if (!preset || !angles.every(Number.isFinite)) throw new Error('Invalid tool orientation.');
+    return Array.from({length: 16}, (_, index) => {
+      const angle = index * Math.PI / 8;
+      const base = [radius * Math.cos(angle), radius * Math.sin(angle), height];
+      return rotate(rotate(base, preset), angles).map((value, i) => value + tip[i]);
+    });
+  }
+
+  const view = {project, atTime, gridBounds, planeGrid, toolRim};
+  if (typeof module !== 'undefined') module.exports = view;
+  else globalThis.DdcsView = view;
+}());

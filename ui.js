@@ -1,0 +1,532 @@
+// SPDX-License-Identifier: Apache-2.0
+'use strict';
+const byId = id => document.getElementById(id);
+const letters = ['X', 'Y', 'Z'];
+const axisRows = letters.map((axis, index) => {
+  const row = byId('axes').insertRow();
+  row.insertCell().textContent = axis;
+  const start = document.createElement('input');
+  const gap = document.createElement('input');
+  for (const [field, label, value] of [[start, 'preset', 0], [gap, 'gap', index === 1 ? 0.1 : 0]]) {
+    field.type = 'text';
+    field.inputMode = 'decimal';
+    field.required = true;
+    field.value = value;
+    field.setAttribute('aria-label', axis + ' ' + label);
+    row.insertCell().append(field);
+  }
+  const preload = document.createElement('select');
+  preload.setAttribute('aria-label', axis + ' preset approach');
+  preload.add(new Option('Positive', '1'));
+  preload.add(new Option('Negative', '-1'));
+  row.insertCell().append(preload);
+  return {start, gap, preload};
+});
+const viewNames = {front:'Front (XZ)', top:'Top (XY)', right:'Right (YZ)', orbit:'3D orbit'};
+const compactViewNames = {front:'Front', top:'Top', right:'Right', orbit:'3D'};
+const viewModes = Object.keys(viewNames);
+const axisColors = ['#fa988b', '#a8d690', '#8bc6ff'];
+const toolRotationIds = ['tool-rotation-x', 'tool-rotation-y', 'tool-rotation-z'];
+const fields = ['program', 'rapid', 'speed', 'mechanics', 'grid-x', 'grid-y', 'grid-z', 'axis-arrows', 'tool',
+  'grid-step', 'tool-direction', ...toolRotationIds];
+let storage;
+try { storage = globalThis.localStorage; } catch { /* Local storage may be disabled. */ }
+const restored = DdcsSettings.load(storage);
+const compact = window.matchMedia('(max-width: 760px)');
+const drawerIds = ['program-panel', 'setup-panel', 'display-panel'];
+const drawerDefaults = !compact.matches;
+let activeView = Number.isInteger(restored.activeView) && viewModes[restored.activeView] ?
+  restored.activeView : viewModes.indexOf('top');
+let result, worldLow, worldHigh, grid, toolHeight, toolShape, currentTime = 0, frame = null, lastFrame;
+let fileHandle, fileName = typeof restored.fileName === 'string' ? restored.fileName : '';
+const panels = viewModes.map(createPanel);
+const viewTabs = panels.map((panel, index) => {
+  const button = document.createElement('button');
+  button.type = 'button';
+  button.setAttribute('aria-controls', panel.article.id);
+  button.addEventListener('click', () => {
+    activeView = index;
+    updateViewTabs();
+    draw(panel);
+    persist();
+  });
+  byId('view-tabs').append(button);
+  return button;
+});
+
+function updateViewTabs() {
+  panels.forEach((panel, index) => {
+    const active = index === activeView;
+    panel.article.classList.toggle('mobile-active', active);
+    viewTabs[index].textContent = compactViewNames[panel.select.value];
+    viewTabs[index].setAttribute('aria-label', 'View ' + (index + 1) + ': ' + viewNames[panel.select.value]);
+    viewTabs[index].setAttribute('aria-pressed', String(active));
+  });
+}
+
+function persist() {
+  const values = Object.fromEntries(fields.map(id => {
+    const control = byId(id);
+    return [id, control.type === 'checkbox' ? control.checked : control.value];
+  }));
+  DdcsSettings.store(storage, {
+    values, fileName, time: currentTime, activeView, details: byId('reversal-details').open,
+    drawers: Object.fromEntries(drawerIds.map(id => [id, byId(id).open])),
+    compactDrawers: compact.matches,
+    axes: axisRows.map(({start, gap, preload}) => [start.value, gap.value, preload.value]),
+    views: panels.map(({select, yaw, pitch}) => [select.value, yaw, pitch])
+  });
+}
+function restore() {
+  for (const id of fields) {
+    const control = byId(id);
+    const value = restored.values?.[id];
+    if (control.type === 'checkbox' && typeof value === 'boolean') control.checked = value;
+    else if (typeof value === 'string' && (!control.options || Array.from(control.options).some(option => option.value === value))) {
+      control.value = value;
+    }
+  }
+  axisRows.forEach(({start, gap, preload}, index) => {
+    const saved = restored.axes?.[index];
+    if (!Array.isArray(saved)) return;
+    if (typeof saved[0] === 'string') start.value = saved[0];
+    if (typeof saved[1] === 'string') gap.value = saved[1];
+    if (saved[2] === '1' || saved[2] === '-1') preload.value = saved[2];
+  });
+  panels.forEach((panel, index) => {
+    const saved = restored.views?.[index];
+    if (!Array.isArray(saved)) return;
+    if (viewModes.includes(saved[0])) panel.select.value = saved[0];
+    if (Number.isFinite(saved[1])) panel.yaw = saved[1];
+    if (Number.isFinite(saved[2])) panel.pitch = Math.max(-Math.PI / 2, Math.min(Math.PI / 2, saved[2]));
+    panel.canvas.classList.toggle('orbit', panel.select.value === 'orbit');
+  });
+  byId('reversal-details').open = restored.details === true;
+  for (const id of drawerIds) {
+    const saved = restored.compactDrawers === compact.matches ? restored.drawers?.[id] : undefined;
+    byId(id).open = typeof saved === 'boolean' ? saved : drawerDefaults;
+  }
+  updateViewTabs();
+  if (fileName) byId('file-status').textContent = fileName + ' · restored draft';
+}
+
+function createPanel(view, index) {
+  const panel = document.createElement('article');
+  panel.id = 'viewport-' + (index + 1);
+  const controls = document.createElement('header');
+  const select = document.createElement('select');
+  const reset = document.createElement('button');
+  const canvas = document.createElement('canvas');
+  const label = 'View ' + (index + 1);
+  select.setAttribute('aria-label', label + ' projection');
+  for (const [mode, title] of Object.entries(viewNames)) select.add(new Option(title, mode));
+  select.value = view;
+  reset.type = 'button';
+  reset.textContent = 'Reset view';
+  canvas.width = 600;
+  canvas.height = 380;
+  canvas.tabIndex = 0;
+  canvas.setAttribute('aria-label', label + ' toolpath. Use arrow keys to rotate 3D.');
+  controls.append(select, reset);
+  panel.append(controls, canvas);
+  byId('views').append(panel);
+  const state = {article:panel, canvas, select, yaw: Math.PI / 4, pitch: Math.PI / 6, drag: null};
+  function rotate(dx, dy) {
+    state.yaw += dx / 150;
+    state.pitch = Math.max(-Math.PI / 2, Math.min(Math.PI / 2, state.pitch + dy / 150));
+    rebuild(state);
+    draw(state);
+  }
+  select.addEventListener('change', () => {
+    canvas.classList.toggle('orbit', select.value === 'orbit');
+    updateViewTabs();
+    rebuild(state);
+    draw(state);
+    persist();
+  });
+  reset.addEventListener('click', () => {
+    Object.assign(state, {yaw:Math.PI / 4, pitch:Math.PI / 6});
+    rebuild(state);
+    draw(state);
+    persist();
+  });
+  canvas.classList.toggle('orbit', view === 'orbit');
+  canvas.addEventListener('pointerdown', event => {
+    if (select.value !== 'orbit') return;
+    state.drag = [event.clientX, event.clientY];
+    canvas.setPointerCapture(event.pointerId);
+  });
+  canvas.addEventListener('pointermove', event => {
+    if (!state.drag) return;
+    rotate(event.clientX - state.drag[0], event.clientY - state.drag[1]);
+    state.drag = [event.clientX, event.clientY];
+  });
+  for (const event of ['pointerup', 'pointercancel', 'lostpointercapture']) {
+    canvas.addEventListener(event, () => {
+      if (state.drag) persist();
+      state.drag = null;
+    });
+  }
+  canvas.addEventListener('keydown', event => {
+    const arrows = {ArrowLeft:[-10,0], ArrowRight:[10,0], ArrowUp:[0,-10], ArrowDown:[0,10]};
+    if (select.value !== 'orbit' || !arrows[event.key]) return;
+    event.preventDefault();
+    rotate(...arrows[event.key]);
+    persist();
+  });
+  return state;
+}
+function rebuild(panel) {
+  if (!result) { panel.fit = null; return; }
+  const fields = result.mechanics ? ['table', 'command'] : ['command'];
+  const project = point => DdcsView.project(point, panel.select.value, panel.yaw, panel.pitch);
+  const projected = fields.map(field => result.samples.map(sample => project(sample[field])));
+  const gridLines = letters.map((letter, axis) => byId('grid-' + letter.toLowerCase()).checked ?
+    DdcsView.planeGrid(axis, grid).map(segment => segment.map(project)) : []);
+  const worldOrigin = [0, 0, 0];
+  const arrows = byId('axis-arrows').checked ? letters.map((_, axis) => {
+    const tip = worldOrigin.slice();
+    tip[axis] = Math.max(grid.step * 2, worldHigh[axis]);
+    return [project(worldOrigin), project(tip)];
+  }) : [];
+  const toolEnvelope = [];
+  if (byId('tool').checked) {
+    const extents = [0,1,2].map(axis => {
+      const offsets = toolShape.map(point => point[axis]);
+      return [worldLow[axis] + Math.min(0, ...offsets), worldHigh[axis] + Math.max(0, ...offsets)];
+    });
+    for (const x of extents[0]) {
+      for (const y of extents[1]) {
+        for (const z of extents[2]) toolEnvelope.push(project([x, y, z]));
+      }
+    }
+  }
+  const low = [Infinity, Infinity], high = [-Infinity, -Infinity];
+  for (const path of [...projected, ...gridLines.flat(), ...arrows, toolEnvelope]) {
+    for (const point of path) {
+      point.forEach((value, i) => {
+        low[i] = Math.min(low[i], value);
+        high[i] = Math.max(high[i], value);
+      });
+    }
+  }
+  const middle = low.map((value, i) => (value + high[i]) / 2);
+  const scale = Math.min(505 / Math.max(high[0]-low[0], 0.001), 290 / Math.max(high[1]-low[1], 0.001));
+  const transform = point => [300 + (point[0] - middle[0]) * scale, 188 - (point[1] - middle[1]) * scale];
+  panel.fit = point => transform(project(point));
+  panel.grids = gridLines.map(plane => {
+    const shape = new Path2D();
+    for (const [start, end] of plane) {
+      shape.moveTo(...transform(start));
+      shape.lineTo(...transform(end));
+    }
+    return shape;
+  });
+  panel.arrows = arrows.map(segment => segment.map(transform));
+  panel.paths = projected.map(path => {
+    const shape = new Path2D();
+    path.forEach((point, index) => {
+      if (index === 0) shape.moveTo(...transform(point));
+      else shape.lineTo(...transform(point));
+    });
+    return shape;
+  });
+  panel.fields = fields;
+}
+function drawArrow(ctx, [start, end], axis) {
+  const angle = Math.atan2(end[1] - start[1], end[0] - start[0]);
+  if (Math.hypot(end[0] - start[0], end[1] - start[1]) < 4) return;
+  ctx.strokeStyle = ctx.fillStyle = axisColors[axis];
+  ctx.lineWidth = 1.4;
+  ctx.beginPath();
+  ctx.moveTo(...start);
+  ctx.lineTo(...end);
+  ctx.moveTo(end[0] - 8 * Math.cos(angle - 0.45), end[1] - 8 * Math.sin(angle - 0.45));
+  ctx.lineTo(...end);
+  ctx.lineTo(end[0] - 8 * Math.cos(angle + 0.45), end[1] - 8 * Math.sin(angle + 0.45));
+  ctx.stroke();
+  ctx.fillText(letters[axis], end[0] + 8 * Math.cos(angle), end[1] + 8 * Math.sin(angle));
+}
+function drawTool(ctx, panel, point) {
+  const tip = panel.fit(point);
+  const rim = toolShape.map(vertex => panel.fit(vertex.map((offset, axis) => point[axis] + offset)));
+  const center = rim.reduce(([x, y], vertex) => [x + vertex[0] / rim.length, y + vertex[1] / rim.length], [0, 0]);
+  const dx = center[0] - tip[0], dy = center[1] - tip[1];
+  ctx.setLineDash([]);
+  ctx.lineWidth = 1;
+  ctx.fillStyle = 'rgba(190, 216, 236, 0.4)';
+  ctx.strokeStyle = '#d4e5f3';
+  if (Math.hypot(dx, dy) > 0.01) {
+    const edges = rim.slice().sort((a, b) => dx * (a[1] - b[1]) - dy * (a[0] - b[0]));
+    ctx.beginPath();
+    ctx.moveTo(...tip);
+    ctx.lineTo(...edges[0]);
+    ctx.lineTo(...edges.at(-1));
+    ctx.closePath();
+    ctx.fill();
+    ctx.stroke();
+  }
+  ctx.beginPath();
+  rim.forEach((vertex, index) => {
+    if (index === 0) ctx.moveTo(...vertex);
+    else ctx.lineTo(...vertex);
+  });
+  ctx.closePath();
+  ctx.fill();
+  ctx.stroke();
+  ctx.fillStyle = '#f3f8fc';
+  ctx.fillRect(tip[0] - 1, tip[1] - 1, 2, 2);
+}
+function draw(panel) {
+  const ctx = panel.canvas.getContext('2d');
+  ctx.clearRect(0, 0, 600, 380);
+  if (!panel.fit) return;
+  const sample = DdcsView.atTime(result.samples, currentTime);
+  ctx.font = '15px system-ui';
+  ctx.lineWidth = 0.65;
+  ctx.setLineDash([]);
+  panel.grids.forEach((plane, axis) => {
+    ctx.strokeStyle = ['#713e42', '#40634c', '#394f67'][axis];
+    ctx.stroke(plane);
+  });
+  panel.arrows.forEach((segment, axis) => drawArrow(ctx, segment, axis));
+  panel.paths.forEach((shape, index) => {
+    const field = panel.fields[index];
+    const color = field === 'command' ? '#8bc6ff' : '#ffca79';
+    ctx.strokeStyle = ctx.fillStyle = color;
+    ctx.lineWidth = 2;
+    ctx.setLineDash(field === 'command' && result.mechanics ? [5,4] : []);
+    ctx.stroke(shape);
+    ctx.beginPath();
+    ctx.arc(...panel.fit(sample[field]), 5, 0, Math.PI * 2);
+    ctx.fill();
+  });
+  ctx.fillStyle = '#d5e0ea';
+  ctx.fillText(viewNames[panel.select.value], 16, 358);
+  if (byId('tool').checked) drawTool(ctx, panel, result.mechanics ? sample.table : sample.command);
+}
+function seek(time) {
+  currentTime = time;
+  byId('timeline').value = time;
+  const total = result?.samples.at(-1).time ?? 0;
+  const point = result && DdcsView.atTime(result.samples, time);
+  byId('clock').value = time.toFixed(2) + ' / ' + total.toFixed(2) + ' s' + (point?.line ? ' · line ' + point.line : '');
+  if (compact.matches) draw(panels[activeView]);
+  else panels.forEach(draw);
+}
+function pause() {
+  if (frame !== null) cancelAnimationFrame(frame);
+  frame = null;
+  lastFrame = undefined;
+  byId('play').textContent = 'Play';
+}
+function updateGrid() {
+  if (!result) return;
+  const input = byId('grid-step').value.trim();
+  const step = DdcsSettings.decimal(input);
+  const valid = Number.isFinite(step) && step > 0;
+  grid = DdcsView.gridBounds(worldLow, worldHigh, valid ? step : undefined);
+  const spacing = Number(grid.step.toPrecision(8)) + ' mm';
+  byId('grid-status').textContent = input && !valid ? 'Enter a positive step. Auto: ' + spacing :
+    valid && grid.step !== step ? 'Displayed every ' + spacing : spacing;
+}
+function updateTool() {
+  if (!result) return;
+  const angles = toolRotationIds.map(id => DdcsSettings.decimal(byId(id).value));
+  const valid = angles.every(Number.isFinite);
+  byId('tool-status').textContent = valid ? '' : 'Enter an angle for each axis. Extra rotation reset to 0°.';
+  toolShape = DdcsView.toolRim([0,0,0], toolHeight, toolHeight * 0.18,
+    byId('tool-direction').value, valid ? angles : [0,0,0]);
+}
+function tick(timestamp) {
+  const elapsed = lastFrame === undefined ? 0 : (timestamp - lastFrame) / 1000;
+  lastFrame = timestamp;
+  const total = result.samples.at(-1).time;
+  seek(Math.min(total, currentTime + elapsed * Number(byId('speed').value)));
+  if (currentTime < total) frame = requestAnimationFrame(tick);
+  else { pause(); persist(); }
+}
+function run(event, time) {
+  event?.preventDefault();
+  pause();
+  const mechanics = byId('mechanics').checked;
+  try {
+    result = DdcsModel.simulate(byId('program').value, {
+      start: axisRows.map(row => DdcsSettings.decimal(row.start.value)),
+      gap: axisRows.map(row => mechanics ? DdcsSettings.decimal(row.gap.value) : 0),
+      preload: axisRows.map(row => Number(row.preload.value)),
+      countInitialReversal: mechanics,
+      rapid: DdcsSettings.decimal(byId('rapid').value)
+    });
+    result.mechanics = mechanics;
+    worldLow = [Infinity, Infinity, Infinity];
+    worldHigh = [-Infinity, -Infinity, -Infinity];
+    for (const sample of result.samples) {
+      for (const point of [sample.command, sample.table]) {
+        point.forEach((value, i) => {
+          worldLow[i] = Math.min(worldLow[i], value);
+          worldHigh[i] = Math.max(worldHigh[i], value);
+        });
+      }
+    }
+    updateGrid();
+    toolHeight = Math.max(0.001, ...worldHigh.map((value, i) => value - worldLow[i])) * 0.12;
+    updateTool();
+    byId('status').textContent = 'Program loaded.';
+    const count = result.reversals.length;
+    byId('summary').textContent = count + (count === 1 ? ' axis reversal.' : ' axis reversals.') + (mechanics ? ' Peak paired position error ' +
+      result.maximumError.toFixed(3) + ' mm. Endpoint error (table minus programmed) ' +
+      result.endpointError.map((value, i) => letters[i] + ' ' + value.toFixed(3)).join(', ') + ' mm.' : '');
+    byId('reversals').textContent = result.reversals.map(event =>
+      'Line ' + event.line + ' · ' + event.axis + ' · ' + event.time.toFixed(3) + ' s').join('\n');
+  } catch (error) {
+    result = undefined;
+    byId('status').textContent = error.message;
+    byId('summary').textContent = '';
+    byId('reversals').textContent = '';
+  }
+  byId('export').disabled = !result;
+  const total = result?.samples.at(-1).time ?? 0;
+  byId('model-legend').hidden = !result?.mechanics;
+  byId('command-legend').classList.toggle('dashed', Boolean(result?.mechanics));
+  byId('timeline').max = total;
+  for (const id of ['timeline', 'play', 'restart', 'finish']) byId(id).disabled = total === 0;
+  panels.forEach(rebuild);
+  seek(Number.isFinite(time) ? Math.min(total, Math.max(0, time)) : total);
+  if (event && compact.matches) byId('workspace').scrollIntoView();
+  persist();
+}
+byId('settings').addEventListener('submit', run);
+byId('play').addEventListener('click', () => {
+  if (frame !== null) { pause(); persist(); return; }
+  if (currentTime === result.samples.at(-1).time) seek(0);
+  byId('play').textContent = 'Pause';
+  frame = requestAnimationFrame(tick);
+});
+byId('restart').addEventListener('click', () => { pause(); seek(0); persist(); });
+byId('finish').addEventListener('click', () => { pause(); seek(result.samples.at(-1).time); persist(); });
+byId('timeline').addEventListener('input', event => { pause(); seek(event.target.valueAsNumber); persist(); });
+byId('overlays').addEventListener('change', () => {
+  updateGrid();
+  updateTool();
+  panels.forEach(rebuild);
+  panels.forEach(draw);
+  persist();
+});
+function updateMechanics() {
+  for (const row of axisRows) {
+    row.gap.disabled = !byId('mechanics').checked;
+    row.preload.disabled = !byId('mechanics').checked;
+  }
+}
+byId('mechanics').addEventListener('change', updateMechanics);
+byId('settings').addEventListener('input', persist);
+byId('settings').addEventListener('change', persist);
+byId('speed').addEventListener('change', persist);
+byId('reversal-details').addEventListener('toggle', persist);
+for (const id of drawerIds) byId(id).addEventListener('toggle', persist);
+compact.addEventListener('change', () => {
+  for (const id of drawerIds) byId(id).open = !compact.matches;
+  seek(currentTime);
+  persist();
+});
+window.addEventListener('pagehide', persist);
+for (const anchor of document.querySelectorAll('[data-help]')) {
+  const detail = document.createElement('details');
+  const button = document.createElement('summary');
+  const explanation = document.createElement('span');
+  detail.className = 'info';
+  button.textContent = 'ⓘ';
+  button.setAttribute('aria-label', 'Show explanation');
+  explanation.textContent = anchor.dataset.help;
+  detail.append(button, explanation);
+  anchor.replaceWith(detail);
+}
+const ncFileTypes = [{description:'NC programs', accept:{'text/plain':['.nc', '.gcode', '.txt']}}];
+function selectFile(handle, name, status) {
+  fileHandle = handle;
+  fileName = name;
+  byId('save').disabled = !handle;
+  byId('file-status').textContent = name + ' · ' + status;
+}
+async function loadFile(file, handle) {
+  byId('program').value = await file.text();
+  selectFile(handle, file.name, handle ? 'original available for saving' : 'use Save As for a copy');
+  run();
+}
+async function openFile() {
+  try {
+    if (typeof window.showOpenFilePicker === 'function') {
+      const [handle] = await window.showOpenFilePicker({types:ncFileTypes});
+      await loadFile(await handle.getFile(), handle);
+    } else {
+      byId('file').click();
+    }
+  } catch (error) {
+    if (error.name === 'SecurityError') byId('file').click();
+    else if (error.name !== 'AbortError') byId('file-status').textContent = error.message;
+  }
+}
+byId('open').addEventListener('click', openFile);
+byId('quick-open').addEventListener('click', openFile);
+byId('file').addEventListener('change', async event => {
+  const file = event.target.files[0];
+  event.target.value = '';
+  if (!file) return;
+  try {
+    await loadFile(file);
+  } catch (error) {
+    byId('file-status').textContent = error.message;
+  }
+});
+function downloadText(text, name, type) {
+  const url = URL.createObjectURL(new Blob([text], {type}));
+  const link = document.createElement('a');
+  link.href = url;
+  link.download = name;
+  link.click();
+  setTimeout(() => URL.revokeObjectURL(url), 1000);
+}
+async function saveFile(asNew) {
+  const content = byId('program').value;
+  const suggestedName = fileName || 'program.nc';
+  try {
+    let target = fileHandle;
+    if (asNew) {
+      if (typeof window.showSaveFilePicker !== 'function') {
+        downloadText(content, suggestedName, 'text/plain');
+        byId('file-status').textContent = 'Download requested · ' + suggestedName;
+        return;
+      }
+      target = await window.showSaveFilePicker({suggestedName, types:ncFileTypes});
+    }
+    if (!target) return;
+    const stream = await target.createWritable();
+    try {
+      await stream.write(content);
+      await stream.close();
+    } catch (error) {
+      await stream.abort().catch(() => {});
+      throw error;
+    }
+    selectFile(target, target.name, 'saved');
+    persist();
+  } catch (error) {
+    if (asNew && error.name === 'SecurityError') {
+      downloadText(content, suggestedName, 'text/plain');
+      byId('file-status').textContent = 'Download requested · ' + suggestedName;
+    } else if (error.name !== 'AbortError') {
+      byId('file-status').textContent = error.message;
+    }
+  }
+}
+byId('save').addEventListener('click', () => saveFile(false));
+byId('save-as').addEventListener('click', () => saveFile(true));
+byId('export').addEventListener('click', () => {
+  const rows = result.samples.map(({time, line, command, table}) => [time, line, ...command, ...table].join(','));
+  rows.unshift('time_s,line,command_x,command_y,command_z,table_x,table_y,table_z');
+  downloadText(rows.join('\n') + '\n', 'ddcs-simulation.csv', 'text/csv');
+});
+restore();
+updateMechanics();
+run(undefined, restored.time);
