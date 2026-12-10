@@ -943,7 +943,7 @@ function primitiveDimensions(type, inputs, fields, moves) {
   if (type === 'rectangle' || (type === 'holes' && layout === 'corners')) {
     const right = x + n('w'), top = y + n('h');
     spans.push({from: anchor, to: [right, y], shift: [0, 20], text: label('w') + ' ' + diagramNumber(n('w'))});
-    spans.push({from: [right, y], to: [right, top], shift: [16, 0], vertical: true, text: label('h') + ' ' + diagramNumber(n('h'))});
+    spans.push({from: [right, y], to: [right, top], shift: [16, 0], text: label('h') + ' ' + diagramNumber(n('h'))});
   }
   if (type === 'line' || (type === 'holes' && layout === 'row')) {
     const end = [n('endX'), n('endY')];
@@ -992,36 +992,41 @@ function primitiveDimensions(type, inputs, fields, moves) {
   return {points, spans, levels, cutter, depth, stepDown, depthLabel: label('depth'), stepLabel: label('stepDown')};
 }
 
+function drawDimensionLabels(group, labels, firstRow) {
+  labels.forEach(({at: [x, y], text}, index) => {
+    const row = firstRow + index * 17;
+    const lane = 244 + index * 13;
+    svgNode(group, 'path', {class: 'diagram-leader',
+      d: `M${x} ${y} L${lane} ${firstRow - 15} V${row - 4} H232`});
+    svgNode(group, 'circle', {cx: x, cy: y, r: 2, class: 'diagram-origin'});
+    svgNode(group, 'text', {x: 226, y: row, class: 'diagram-annotation', 'text-anchor': 'end'}, text);
+  });
+}
+
 function drawPlanAnnotations(group, project, {points, spans, cutter}) {
+  const labels = [];
   if (cutter) {
     const [cx, cy] = project(cutter.at);
     const [edge] = project([cutter.at[0] + cutter.diameter / 2, cutter.at[1]]);
     const r = Math.abs(edge - cx);
     svgNode(group, 'circle', {cx, cy, r, class: 'diagram-cutter'});
-    const y = Math.max(179, Math.min(203, cy + r + 16));
-    svgNode(group, 'path', {class: 'diagram-level', d: `M${cx} ${cy + r} V${y - 4} H12`});
-    svgNode(group, 'text', {x: 12, y: y + 9, class: 'diagram-annotation'}, cutter.text);
+    labels.push({at: [cx + r, cy], text: cutter.text});
   }
-  for (const {from, to, shift = [0, 0], text, vertical} of spans) {
+  for (const {from, to, shift = [0, 0], text} of spans) {
     const [x0, y0] = project(from), [x1, y1] = project(to);
     const [dx, dy] = shift;
     svgNode(group, 'path', {class: 'diagram-dimension',
       d: `M${x0} ${y0} L${x0 + dx} ${y0 + dy} L${x1 + dx} ${y1 + dy} L${x1} ${y1}`});
-    const x = (x0 + x1) / 2 + dx;
-    const y = (y0 + y1) / 2 + dy;
-    const attributes = {class: 'diagram-annotation', x, y: y - 5, 'text-anchor': 'middle'};
-    if (vertical) attributes.transform = `rotate(-90 ${x} ${y})`;
-    svgNode(group, 'text', attributes, text);
+    labels.push({at: [(x0 + x1) / 2 + dx, (y0 + y1) / 2 + dy], text});
   }
   for (const {at, text} of points) {
     const [cx, cy] = project(at);
     svgNode(group, 'circle', {cx, cy, r: 3.5, class: 'diagram-origin'});
-    if (text) {
-      const right = cx < 180;
-      svgNode(group, 'text', {x: cx + (right ? 6 : -6), y: cy - 7,
-        'text-anchor': right ? 'start' : 'end', class: 'diagram-annotation'}, text);
-    }
+    if (text) labels.push({at: [cx, cy], text});
   }
+  labels.sort((first, second) => first.at[0] - second.at[0]);
+  drawDimensionLabels(group, labels, 211);
+  return labels.length;
 }
 
 function drawElevationAnnotations(group, project, {levels, depth, stepDown, depthLabel, stepLabel}) {
@@ -1035,16 +1040,21 @@ function drawElevationAnnotations(group, project, {levels, depth, stepDown, dept
     svgNode(group, 'text', {x: 240, y: labelY, class: 'diagram-annotation'}, text);
   }
   const surface = levels[1].z, bottom = levels[2].z;
-  function bracket(x, from, to) {
+  const labels = [];
+  function bracket(x, from, to, text) {
     const top = screenY(from), end = screenY(to);
     svgNode(group, 'path', {class: 'diagram-dimension', d: `M${x + 5} ${top} H${x} V${end} H${x + 5}`});
+    labels.push({at: [x, (top + end) / 2], text});
   }
-  bracket(15, surface, bottom);
-  bracket(29, surface, Math.max(bottom, surface - stepDown));
-  svgNode(group, 'text', {x: 12, y: 190, class: 'diagram-annotation'},
-    '↕ ' + depthLabel + ' ' + diagramNumber(depth));
-  svgNode(group, 'text', {x: 12, y: 206, class: 'diagram-annotation'},
-    '↕ ' + stepLabel + ' ' + diagramNumber(stepDown));
+  bracket(15, surface, bottom, depthLabel + ' ' + diagramNumber(depth));
+  bracket(31, surface, Math.max(bottom, surface - stepDown), stepLabel + ' ' + diagramNumber(stepDown));
+  labels.forEach(({at: [x, y], text}, index) => {
+    const row = 197 + index * 17;
+    const rail = 9 + index * 18;
+    svgNode(group, 'path', {class: 'diagram-leader',
+      d: `M${x} ${y} H${rail} V${row - 4} H39`});
+    svgNode(group, 'text', {x: 45, y: row, class: 'diagram-annotation'}, text);
+  });
 }
 
 function drawPrimitiveView(view, axes, moves, dimensions) {
@@ -1054,6 +1064,11 @@ function drawPrimitiveView(view, axes, moves, dimensions) {
   const plan = axes[1] === 1;
   const bounds = plan ? [...dimensions.points.map(({at}) => at),
     ...dimensions.spans.flatMap(({from, to}) => [from, to])] : [];
+  if (plan && dimensions.cutter) {
+    const {at: [x, y], diameter} = dimensions.cutter;
+    const radius = diameter / 2;
+    bounds.push([x - radius, y - radius], [x + radius, y + radius]);
+  }
   const low = starts.slice(), high = starts.slice();
   for (const point of [...points, ...bounds]) {
     point.forEach((value, i) => {
@@ -1061,9 +1076,8 @@ function drawPrimitiveView(view, axes, moves, dimensions) {
       high[i] = Math.max(high[i], value);
     });
   }
-  const {height} = view.viewBox.baseVal;
   const scale = Math.min((plan ? 230 : 175) / Math.max(high[0] - low[0], 0.001),
-    (height - (plan ? 92 : 94)) / Math.max(high[1] - low[1], 0.001));
+    (plan ? 136 : 128) / Math.max(high[1] - low[1], 0.001));
   const project = ([x, y]) => [(plan ? 175 : 130) + (x - (low[0] + high[0]) / 2) * scale,
     (plan ? 110 : 104) - (y - (low[1] + high[1]) / 2) * scale];
   const roundedPoint = point => project(point).map(value => value.toFixed(2)).join(' ');
@@ -1078,8 +1092,12 @@ function drawPrimitiveView(view, axes, moves, dimensions) {
     path.setAttribute('d', commands.join(' '));
     group.append(path);
   }
-  if (plan) drawPlanAnnotations(group, project, dimensions);
-  else drawElevationAnnotations(group, project, dimensions);
+  if (plan) {
+    const labelCount = drawPlanAnnotations(group, project, dimensions);
+    view.setAttribute('viewBox', '0 0 360 ' + (207 + labelCount * 17));
+  } else {
+    drawElevationAnnotations(group, project, dimensions);
+  }
 }
 
 let diagramFrame;
@@ -1093,18 +1111,6 @@ function schedulePrimitiveDiagram() {
     if (diagram.hidden) return;
     const inputs = primitiveInput();
     if (byId('command-set').value === 'ddcs') inputs.arcOutput = 'segments';
-    const values = byId('primitive-diagram-values');
-    values.replaceChildren();
-    for (const field of spec.fields) {
-      const control = primitiveFields.querySelector('[data-primitive="' + field.id + '"]');
-      if (control.disabled || control.closest('.primitive-field').hidden) continue;
-      const name = document.createElement('dt');
-      const value = document.createElement('dd');
-      name.textContent = field.label;
-      value.textContent = control.selectedOptions?.[0]?.textContent ??
-        (control.type === 'checkbox' ? (control.checked ? diagram.dataset.on : diagram.dataset.off) : control.value);
-      values.append(name, value);
-    }
     const message = byId('primitive-diagram-message');
     try {
       if (!DdcsPrimitives.canRampContour(type, inputs)) delete inputs.retractBetween;

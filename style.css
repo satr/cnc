@@ -188,8 +188,6 @@ path.diagram-cut, path.diagram-rapid { fill: none; stroke-width: 1.7; }
 path.diagram-cut { stroke: #8bc6ff; }
 .diagram-rapid { color: #ffca79; stroke: #ffca79; stroke-dasharray: 4 3; }
 .diagram-origin { fill: #e7eef5; }
-#primitive-diagram-values { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: .15rem .5rem; margin: .4rem 0 0; font-size: .85rem; }
-#primitive-diagram-values dd { margin: 0; text-align: right; overflow-wrap: anywhere; }
 #primitive-diagram-message:empty { display: none; }
 @media (min-width: 761px) {
   #program-panel { grid-column: 1 / -1; }
@@ -212,3 +210,5 @@ path.diagram-cut { stroke: #8bc6ff; }
   font: 11px system-ui, sans-serif;
 }
 .diagram-cutter { fill: none; stroke: #e7eef5; stroke-dasharray: 3 2; }
+
+.diagram-leader { fill: none; stroke: #b7c9db; stroke-width: .8; }
