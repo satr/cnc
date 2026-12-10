@@ -27,7 +27,7 @@ const compactViewNames = {front:'Front', top:'Top', right:'Right', orbit:'3D'};
 const viewModes = Object.keys(viewNames);
 const axisColors = ['#fa988b', '#a8d690', '#8bc6ff'];
 const toolRotationIds = ['tool-rotation-x', 'tool-rotation-y', 'tool-rotation-z'];
-const fields = ['line-numbers', 'line-descriptions', 'editor-width', 'ddcs-commands', 'rapid', 'speed', 'mechanics', 'grid-x', 'grid-y', 'grid-z', 'axis-arrows', 'tool',
+const fields = ['line-numbers', 'line-descriptions', 'ddcs-commands', 'rapid', 'speed', 'mechanics', 'grid-x', 'grid-y', 'grid-z', 'axis-arrows', 'tool',
   'grid-step', 'tool-direction', ...toolRotationIds];
 let storage;
 try { storage = globalThis.localStorage; } catch { /* Local storage may be disabled. */ }
@@ -70,7 +70,7 @@ function persist() {
     return [id, control.type === 'checkbox' ? control.checked : control.value];
   }));
   DdcsSettings.store(storage, {
-    values, fileName, time: currentTime, activeView, details: byId('reversal-details').open,
+    values, editorWidth: Number(byId('editor-splitter').getAttribute('aria-valuenow')), fileName, time: currentTime, activeView, details: byId('reversal-details').open,
     drawers: Object.fromEntries(drawerIds.map(id => [id, byId(id).open])),
     compactDrawers: compact.matches,
     axes: axisRows.map(({start, gap, preload}) => [start.value, gap.value, preload.value]),
@@ -128,9 +128,32 @@ function createPanel(view, index) {
   canvas.tabIndex = 0;
   canvas.setAttribute('aria-label', label + ' toolpath. Use arrow keys to rotate 3D.');
   controls.append(select, reset);
-  panel.append(controls, canvas);
+  const metrics = document.createElement('div');
+  metrics.className = 'view-metrics';
+  const command = document.createElement('p');
+  const description = document.createElement('p');
+  const table = document.createElement('table');
+  const heading = table.createTHead().insertRow();
+  for (const text of ['Metric', 'X', 'Y', 'Z', 'Magnitude']) {
+    const cell = document.createElement('th');
+    cell.scope = 'col';
+    cell.textContent = text;
+    heading.append(cell);
+  }
+  const body = table.createTBody();
+  const values = ['Position (mm)', 'Velocity (mm/s)', 'Accel. (mm/s²)'].map(text => {
+    const row = body.insertRow();
+    const label = document.createElement('th');
+    label.scope = 'row';
+    label.textContent = text;
+    row.append(label);
+    return Array.from({length: 4}, () => row.insertCell());
+  });
+  const note = document.createElement('small');
+  metrics.append(command, description, table, note);
+  panel.append(controls, canvas, metrics);
   byId('views').append(panel);
-  const state = {article:panel, canvas, select, yaw: Math.PI / 4, pitch: Math.PI / 6, drag: null};
+  const state = {article:panel, canvas, select, metrics, command, description, values, note, yaw: Math.PI / 4, pitch: Math.PI / 6, drag: null};
   function rotate(dx, dy) {
     state.yaw += dx / 150;
     state.pitch = Math.max(-Math.PI / 2, Math.min(Math.PI / 2, state.pitch + dy / 150));
@@ -274,8 +297,22 @@ function drawTool(ctx, panel, point) {
 function draw(panel) {
   const ctx = panel.canvas.getContext('2d');
   ctx.clearRect(0, 0, 600, 380);
+  panel.metrics.hidden = !panel.fit;
   if (!panel.fit) return;
-  const sample = DdcsView.atTime(result.samples, currentTime);
+  const readout = result.readout(currentTime);
+  const sample = readout.point;
+  const line = readout.line;
+  panel.command.textContent = line ? 'Line ' + line + ' · ' + result.sourceLines[line - 1] : 'Ready';
+  panel.description.textContent = line ? result.lines[line - 1].description : '';
+  const measures = [['position', 'maxPosition'], ['velocity', 'maxVelocity'], ['acceleration', 'maxAcceleration']];
+  const format = number => Math.abs(number) < 0.0005 ? '0' : Number(number.toFixed(3)).toString();
+  measures.forEach(([current, maximum], row) => {
+    panel.values[row].forEach((cell, axis) => {
+      cell.textContent = format(readout[current][axis]) + ' / ' + format(readout[maximum][axis]);
+    });
+  });
+  panel.note.textContent = (result.mechanics ? 'Modeled table' : 'Programmed path') +
+    ' · Current / peak magnitude since start. Acceleration is estimated over 0.1 s of program time.';
   ctx.font = '15px system-ui';
   ctx.lineWidth = 0.65;
   ctx.setLineDash([]);
@@ -366,18 +403,43 @@ function refreshProgramAnnotations() {
 for (const id of ['line-numbers', 'line-descriptions']) {
   byId(id).addEventListener('change', refreshProgramAnnotations);
 }
-function updateEditorWidth() {
-  program.style.flexBasis = byId('editor-width').value + '%';
+const splitter = byId('editor-splitter');
+function updateEditorWidth(width) {
+  const percent = Math.max(25, Math.min(85, Math.round(width)));
+  splitter.setAttribute('aria-valuenow', percent);
+  splitter.parentElement.style.setProperty('--editor-ratio', percent / 100);
+  syncProgramScroll();
 }
-byId('editor-width').addEventListener('input', updateEditorWidth);
+function moveSplitter(event) {
+  const box = splitter.parentElement.getBoundingClientRect();
+  const width = box.width - splitter.offsetWidth;
+  if (width > 0) updateEditorWidth(100 * (event.clientX - box.left - splitter.offsetWidth / 2) / width);
+}
+splitter.addEventListener('pointerdown', event => {
+  if (!event.isPrimary || event.button !== 0) return;
+  splitter.setPointerCapture(event.pointerId);
+  moveSplitter(event);
+});
+splitter.addEventListener('pointermove', event => {
+  if (splitter.hasPointerCapture(event.pointerId)) moveSplitter(event);
+});
+splitter.addEventListener('lostpointercapture', persist);
+splitter.addEventListener('keydown', event => {
+  const width = Number(splitter.getAttribute('aria-valuenow'));
+  const keys = {ArrowLeft: width - 5, ArrowRight: width + 5, Home: 25, End: 85};
+  if (!Object.hasOwn(keys, event.key)) return;
+  event.preventDefault();
+  updateEditorWidth(keys[event.key]);
+  persist();
+});
 
 function seek(time) {
   currentTime = time;
   byId('timeline').value = time;
   const total = result?.samples.at(-1).time ?? 0;
-  const point = result && DdcsView.atTime(result.samples, time);
-  highlightProgramLine(program.value === previewedSource ? point?.line || 0 : 0);
-  byId('clock').value = time.toFixed(2) + ' / ' + total.toFixed(2) + ' s' + (point?.line ? ' · line ' + point.line : '');
+  const line = result?.readout(time).line;
+  highlightProgramLine(program.value === previewedSource ? line || 0 : 0);
+  byId('clock').value = time.toFixed(2) + ' / ' + total.toFixed(2) + ' s' + (line ? ' · line ' + line : '');
   if (compact.matches) draw(panels[activeView]);
   else panels.forEach(draw);
 }
@@ -430,6 +492,9 @@ function run(event, time) {
       rapid: DdcsSettings.decimal(byId('rapid').value)
     });
     result.mechanics = mechanics;
+    result.readout = DdcsView.motionReadout(result.samples, mechanics ? 'table' : 'command');
+    result.lines = DdcsModel.programLines(program.value);
+    result.sourceLines = program.value.split(/\r?\n/);
     worldLow = [Infinity, Infinity, Infinity];
     worldHigh = [-Infinity, -Infinity, -Infinity];
     for (const sample of result.samples) {
@@ -624,7 +689,7 @@ byId('export').addEventListener('click', () => {
   downloadText(rows.join('\n') + '\n', 'ddcs-simulation.csv', 'text/csv');
 });
 restore();
-updateEditorWidth();
+updateEditorWidth(restored.editorWidth ?? Number(restored.values?.['editor-width'] ?? 55));
 updateCommandSet();
 updateMechanics();
 run(undefined, restored.time);

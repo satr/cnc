@@ -11,8 +11,7 @@
     return [x * Math.cos(yaw) - y * Math.sin(yaw), z * Math.cos(pitch) - depth * Math.sin(pitch)];
   }
 
-  function atTime(samples, requestedTime) {
-    const time = Math.max(0, Math.min(requestedTime, samples.at(-1).time));
+  function indexAtTime(samples, time) {
     let low = 0;
     let high = samples.length - 1;
     while (low < high) {
@@ -20,11 +19,63 @@
       if (samples[middle].time <= time) low = middle;
       else high = middle - 1;
     }
+    return low;
+  }
+
+  function atTime(samples, requestedTime) {
+    const time = Math.max(0, Math.min(requestedTime, samples.at(-1).time));
+    const low = indexAtTime(samples, time);
     const a = samples[low], b = samples[low + 1];
     if (!b || time === a.time) return a;
     const fraction = (time - a.time) / (b.time - a.time);
     const interpolate = (from, to) => from.map((value, i) => value + fraction * (to[i] - value));
     return {time, line: b.line, command: interpolate(a.command, b.command), table: interpolate(a.table, b.table)};
+  }
+
+  function motionReadout(samples, field) {
+    const zero = [0, 0, 0];
+    const end = samples.at(-1).time;
+    const windowSeconds = 0.1;
+    const withMagnitude = vector => [...vector, Math.hypot(...vector)];
+    const peak = (previous, current) => current.map((value, i) => Math.max(previous[i], Math.abs(value)));
+    const velocities = samples.map((sample, index) => {
+      const next = samples[index + 1];
+      if (!next || next.time <= sample.time) return zero;
+      return sample[field].map((value, axis) => (next[field][axis] - value) / (next.time - sample.time));
+    });
+    const delayedSamples = samples.map(({time}) => ({time: time + windowSeconds}));
+    const velocityAt = time => velocities[indexAtTime(samples, time)];
+    const accelerationAt = (time, velocity) => {
+      const earlier = time < windowSeconds ? zero : velocities[indexAtTime(delayedSamples, time)];
+      return velocity.map((value, axis) => (value - earlier[axis]) / windowSeconds);
+    };
+    const positionPeaks = [];
+    let maxPosition = [0, 0, 0, 0];
+    for (const sample of samples) {
+      maxPosition = peak(maxPosition, withMagnitude(sample[field]));
+      positionPeaks.push(maxPosition);
+    }
+    const changeTimes = [...new Set(samples.flatMap(({time}) => [time, time + windowSeconds]))]
+      .filter(time => time <= end).sort((a, b) => a - b);
+    let maxVelocity = [0, 0, 0, 0];
+    let maxAcceleration = [0, 0, 0, 0];
+    const changes = changeTimes.map(time => {
+      const velocity = velocityAt(time);
+      const acceleration = accelerationAt(time, velocity);
+      maxVelocity = peak(maxVelocity, withMagnitude(velocity));
+      maxAcceleration = peak(maxAcceleration, withMagnitude(acceleration));
+      return {time, velocity, acceleration, maxVelocity, maxAcceleration};
+    });
+    return time => {
+      const point = atTime(samples, time);
+      const position = withMagnitude(point[field]);
+      const change = changes[indexAtTime(changes, point.time)];
+      const index = indexAtTime(samples, point.time);
+      const line = samples[index + 1]?.line ?? point.line;
+      return {point, line, position, maxPosition: peak(positionPeaks[index], position),
+        velocity: withMagnitude(change.velocity), maxVelocity: change.maxVelocity,
+        acceleration: withMagnitude(change.acceleration), maxAcceleration: change.maxAcceleration};
+    };
   }
 
   function gridBounds(low, high, requestedStep) {
@@ -74,7 +125,7 @@
     });
   }
 
-  const view = {project, atTime, gridBounds, planeGrid, toolRim};
+  const view = {project, atTime, motionReadout, gridBounds, planeGrid, toolRim};
   if (typeof module !== 'undefined') module.exports = view;
   else globalThis.DdcsView = view;
 }());
