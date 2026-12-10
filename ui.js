@@ -710,7 +710,7 @@ function primitiveKey() {
 }
 function primitiveInput() {
   return Object.fromEntries([...primitiveFields.querySelectorAll('[data-primitive]')].map(control =>
-    [control.dataset.primitive, control.value]));
+    [control.dataset.primitive, control.type === 'checkbox' ? control.checked : control.value]));
 }
 function updatePrimitiveFields() {
   const values = primitiveInput();
@@ -719,7 +719,9 @@ function updatePrimitiveFields() {
     const type = primitiveType.value;
     const layoutFields = {count: ['row', 'circle'], endX: ['row'], endY: ['row'],
       radius: ['circle'], angle: ['circle'], w: ['corners'], h: ['corners']};
-    control.parentElement.hidden = (id === 'width' && values.mode !== 'perimeter') ||
+    const eligible = DdcsPrimitives.canRampContour(type, values);
+    if (id === 'retractBetween') control.disabled = !eligible;
+    control.parentElement.hidden = (id === 'stepOver' && eligible) || (id === 'width' && values.mode !== 'perimeter') ||
       (type === 'holes' && Object.hasOwn(layoutFields, id) && !layoutFields[id].includes(values.layout)) ||
       (id === 'arcOutput' && byId('command-set').value === 'ddcs');
   }
@@ -733,11 +735,18 @@ function renderPrimitive() {
   for (const {id, label, value, options} of fields || [{id: 'template', label: 'Template commands', value: template}]) {
     const control = document.createElement(template ? 'textarea' : options ? 'select' : 'input');
     const wrapper = document.createElement('label');
-    wrapper.append(label, control);
+    if (typeof value === 'boolean') {
+      control.type = 'checkbox';
+      control.checked = typeof saved[id] === 'boolean' ? saved[id] : value;
+      wrapper.className = 'primitive-check';
+      wrapper.append(control, label);
+    } else {
+      wrapper.append(label, control);
+      if (!template && !options) control.inputMode = 'decimal';
+    }
     control.dataset.primitive = id;
     if (options) for (const option of options) control.add(new Option(option, option));
-    if (!template && !options) control.inputMode = 'decimal';
-    control.value = saved[id] ?? value;
+    if (control.type !== 'checkbox') control.value = saved[id] ?? value;
     primitiveFields.append(wrapper);
   }
   updatePrimitiveFields();
@@ -767,6 +776,7 @@ byId('primitive-insert').addEventListener('click', () => {
     const ddcsOnly = byId('command-set').value === 'ddcs';
     const input = primitiveInput();
     if (ddcsOnly) input.arcOutput = 'segments';
+    if (!DdcsPrimitives.canRampContour(type, input)) delete input.retractBetween;
     const snippet = DdcsPrimitives.generate(type, input);
     DdcsModel.validateCommands(snippet, ddcsOnly);
     const insertion = DdcsPrimitives.insert(program.value, snippet, program.selectionStart, type);

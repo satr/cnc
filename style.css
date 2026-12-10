@@ -159,3 +159,6 @@ th .info[open] { display:block; }
 .progress-legend { display: flex; flex-wrap: wrap; gap: .3rem .75rem; }
 .legend-traveled { color: #fff; }
 .legend-remaining { color: #ff7474; }
+
+#primitive-fields .primitive-check { display: flex; align-items: center; }
+#primitive-fields .primitive-check input { width: auto; flex: none; }

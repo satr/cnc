@@ -11,7 +11,8 @@
   const fill = [
     field('mode', 'Operation', 'perimeter', ['perimeter', 'pocket', 'facing']),
     field('tool', 'Tool diameter', '3'), field('width', 'Perimeter cut width', '3'),
-    field('stepOver', 'Maximum stepover', '1')
+    field('stepOver', 'Maximum stepover', '1'),
+    field('retractBetween', 'Retract between passes', true)
   ];
   const curve = [
     field('radius', 'Radius', '10'), field('angle', 'Start angle (°)', '0'),
@@ -37,6 +38,18 @@
     ]}
   };
 
+  function decimal(value) {
+    const text = String(value).trim();
+    return /^[+-]?(?:\d+(?:[.,]\d+)?|[.,]\d+)$/.test(text) ? Number(text.replace(',', '.')) : NaN;
+  }
+
+  function canRampContour(type, input) {
+    const diameter = decimal(input.tool ?? '3');
+    const width = decimal(input.width ?? '3');
+    return (type === 'rectangle' || type === 'circle') && (input.mode || 'perimeter') === 'perimeter' &&
+      diameter > 0 && width === diameter;
+  }
+
   function generate(type, input) {
     const spec = types[type];
     const comment = '; ' + spec.label;
@@ -44,8 +57,6 @@
       if (!input.template.trim()) throw new Error('Enter commands for the template.');
       return comment + '\n' + input.template.trim();
     }
-    const decimal = value => /^[+-]?(?:\d+(?:[.,]\d+)?|[.,]\d+)$/.test(value) ?
-      Number(value.replace(',', '.')) : NaN;
     function number(id, positive = false) {
       const field = spec.fields.find(item => item.id === id);
       const value = decimal(String(input[id] ?? field.value).trim());
@@ -60,9 +71,13 @@
     if (clearance <= surface) throw new Error('Clearance Z must be above the surface.');
     const x = number('x'), y = number('y');
     const passes = Math.ceil(depth / stepDown);
+    const rampContour = input.retractBetween === false;
+    if (rampContour && !canRampContour(type, input)) {
+      throw new Error('Continuous descent requires a perimeter cut one tool diameter wide.');
+    }
     const detail = type === 'circle' || type === 'rectangle' ? input.mode || 'perimeter' :
       type === 'holes' ? input.layout || 'single' : type === 'spiral' ? input.spiralMode || 'planar' : '';
-    const lines = [comment + (detail ? ' (' + detail + ')' : '') + ' · absolute XY, mm'];
+    const lines = [comment + (detail ? ' (' + detail + ')' : '') + (rampContour ? ' · continuous contour ramp' : '') + ' · absolute XY, mm'];
     function limit(count) {
       if (!Number.isFinite(count) || count > 10000) throw new Error('Too many moves. Increase the step or chord tolerance.');
     }
@@ -109,9 +124,11 @@
     }
     function fillPaths() {
       const mode = input.mode || 'perimeter';
-      const tool = number('tool', true), step = number('stepOver', true);
-      if (step > tool) throw new Error('Stepover must not exceed the tool diameter.');
+      const tool = number('tool', true);
       const band = mode === 'perimeter' ? number('width', true) : tool;
+      const singlePass = mode === 'perimeter' && band === tool;
+      const step = singlePass ? tool : number('stepOver', true);
+      if (step > tool) throw new Error('Stepover must not exceed the tool diameter.');
       if (band < tool) throw new Error('Perimeter cut width must be at least the tool diameter.');
       if (type === 'rectangle') {
         const w = number('w', true), h = number('h', true);
@@ -185,6 +202,30 @@
       if (!turns) throw new Error('Enter a nonzero number of turns.');
       paths = [curved(number('radius', true), number('endRadius', true), rad(number('angle')), 2 * Math.PI * turns)];
     }
+    if (rampContour) {
+      const [contour] = paths;
+      const [[X, Y], ...rest] = contour;
+      limit((passes + 1) * rest.length + lines.length + 4);
+      const distances = [0];
+      rest.forEach(([px, py], index) => {
+        const [prevX, prevY] = contour[index];
+        distances.push(distances[index] + Math.hypot(px - prevX, py - prevY));
+      });
+      const length = distances.at(-1);
+      block('G0', {Z: clearance});
+      block('G0', {X, Y});
+      block('G1', {Z: surface, F: plunge});
+      for (let pass = 1; pass <= passes; pass++) {
+        const from = surface - Math.min((pass - 1) * stepDown, depth);
+        const to = surface - Math.min(pass * stepDown, depth);
+        rest.forEach(([X, Y], index) =>
+          block('G1', {X, Y, Z: from + (to - from) * distances[index + 1] / length, F: feed}));
+      }
+      // The final descent reaches full depth only at the start point.
+      rest.forEach(([X, Y]) => block('G1', {X, Y, F: feed}));
+      block('G0', {Z: clearance});
+      return lines.join('\n');
+    }
     limit(passes * paths.reduce((total, points) => total + points.length + 3, 0) + 1);
     for (let pass = 1; pass <= passes; pass++) {
       const z = surface - Math.min(pass * stepDown, depth);
@@ -207,7 +248,7 @@
     return {text: before + insertion + after, caret: cursor + insertion.length};
   }
 
-  const primitives = {types, generate, insert};
+  const primitives = {types, generate, insert, canRampContour};
   if (typeof module !== 'undefined') module.exports = primitives;
   else globalThis.DdcsPrimitives = primitives;
 }());
