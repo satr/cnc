@@ -200,3 +200,15 @@ path.diagram-cut { stroke: #8bc6ff; }
 }
 .primitive-diagram-key > span::before { content: ''; display: inline-block; width: 1.2rem; margin-right: .25rem; border-top: 2px solid currentColor; vertical-align: middle; }
 .primitive-diagram-key > .diagram-rapid::before { border-top-style: dashed; }
+
+.diagram-dimension, .diagram-level { fill: none; stroke: #a8d690; stroke-width: 1; }
+.diagram-level { stroke-dasharray: 4 3; }
+.diagram-annotation {
+  fill: #d8ebcc;
+  paint-order: stroke;
+  stroke: #111d29;
+  stroke-width: 2.5;
+  stroke-linejoin: round;
+  font: 11px system-ui, sans-serif;
+}
+.diagram-cutter { fill: none; stroke: #e7eef5; stroke-dasharray: 3 2; }

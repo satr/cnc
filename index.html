@@ -4,12 +4,12 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>DDCS NC Simulator</title>
-  <link rel="stylesheet" href="style.css?v=primitive-diagram">
+  <link rel="stylesheet" href="style.css?v=primitive-dimensions">
   <script defer src="model.js?v=primitives"></script>
   <script defer src="view.js?v=path-progress"></script>
   <script defer src="settings.js"></script>
   <script defer src="primitives.js?v=editor-actions"></script>
-  <script defer src="ui.js?v=primitive-diagram"></script>
+  <script defer src="ui.js?v=primitive-dimensions"></script>
 </head>
 <body>
   <main>
@@ -139,7 +139,7 @@ M30</textarea>
         <span data-help-label="As program" data-help="Replace the editor contents with the selected shape between the saved start and end templates. Undo can restore the previous text."></span>
         <output id="primitive-message" role="status"></output>
         </div>
-        <figure id="primitive-diagram" data-on="On" data-off="Off" aria-labelledby="primitive-diagram-title">
+        <figure id="primitive-diagram" data-on="On" data-off="Off" data-center="Center" data-start="Start" data-end="End" data-floor="Final Z" aria-labelledby="primitive-diagram-title">
           <figcaption id="primitive-diagram-title">Primitive drawing</figcaption>
           <div class="primitive-diagram-key"><span class="legend-command">Cut</span><span class="diagram-rapid">Rapid travel</span></div>
           <svg id="primitive-plan" viewBox="0 0 360 236" role="img" aria-labelledby="primitive-plan-title">
@@ -147,7 +147,7 @@ M30</textarea>
             <text x="12" y="20" class="diagram-label" aria-hidden="true"></text>
             <g></g>
           </svg>
-          <svg id="primitive-elevation" viewBox="0 0 360 144" role="img" aria-labelledby="primitive-elevation-title">
+          <svg id="primitive-elevation" viewBox="0 0 360 222" role="img" aria-labelledby="primitive-elevation-title">
             <title id="primitive-elevation-title">Side view (XZ)</title>
             <text x="12" y="20" class="diagram-label" aria-hidden="true"></text>
             <g></g>
