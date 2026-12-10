@@ -1,0 +1,213 @@
+// SPDX-License-Identifier: Apache-2.0
+(function () {
+  'use strict';
+  const field = (id, label, value, options) => ({id, label, value, options});
+  const xy = [field('x', 'Start or center X', '0'), field('y', 'Start or center Y', '0')];
+  const cut = [
+    field('surface', 'Surface Z', '0'), field('clearance', 'Clearance Z', '5'),
+    field('depth', 'Total depth', '1'), field('stepDown', 'Maximum depth per pass', '0.5'),
+    field('feed', 'Cut feed (mm/min)', '100'), field('plunge', 'Plunge feed (mm/min)', '40')
+  ];
+  const fill = [
+    field('mode', 'Operation', 'perimeter', ['perimeter', 'pocket', 'facing']),
+    field('tool', 'Tool diameter', '3'), field('width', 'Perimeter cut width', '3'),
+    field('stepOver', 'Maximum stepover', '1')
+  ];
+  const curve = [
+    field('radius', 'Radius', '10'), field('angle', 'Start angle (°)', '0'),
+    field('sweep', 'Signed sweep (°)', '90'), field('tolerance', 'Maximum chord error', '0.05')
+  ];
+  const types = {
+    start: {label: 'Program start', template: 'G21\nG90\nG54'},
+    end: {label: 'Program end', template: 'M30'},
+    rectangle: {label: 'Rectangle', fields: [...xy, field('w', 'Rectangle width', '30'), field('h', 'Rectangle height', '20'), ...fill, ...cut]},
+    circle: {label: 'Circle', fields: [...xy, curve[0], curve[3], ...fill, ...cut]},
+    arc: {label: 'Arc', fields: [...xy, ...curve, field('arcOutput', 'Arc output', 'segments', ['segments', 'native XY']), ...cut]},
+    line: {label: 'Line', fields: [...xy, field('endX', 'End X', '20'), field('endY', 'End Y', '0'), ...cut]},
+    holes: {label: 'Hole locations', fields: [
+      field('layout', 'Layout', 'single', ['single', 'row', 'circle', 'corners']), ...xy,
+      field('count', 'Hole count', '4'), field('endX', 'Last hole X (row)', '20'),
+      field('endY', 'Last hole Y (row)', '0'), curve[0], curve[1],
+      field('w', 'Rectangle width', '30'), field('h', 'Rectangle height', '20'), ...cut
+    ]},
+    spiral: {label: 'Spiral or helix', fields: [
+      ...xy, field('radius', 'Start radius', '5'), field('endRadius', 'End radius', '10'),
+      curve[1], field('turns', 'Signed turns', '3'), curve[3],
+      field('spiralMode', 'Path', 'planar', ['planar', 'helical']), ...cut
+    ]}
+  };
+
+  function generate(type, input) {
+    const spec = types[type];
+    const comment = '; ' + spec.label;
+    if (spec.template) {
+      if (!input.template.trim()) throw new Error('Enter commands for the template.');
+      return comment + '\n' + input.template.trim();
+    }
+    const decimal = value => /^[+-]?(?:\d+(?:[.,]\d+)?|[.,]\d+)$/.test(value) ?
+      Number(value.replace(',', '.')) : NaN;
+    function number(id, positive = false) {
+      const field = spec.fields.find(item => item.id === id);
+      const value = decimal(String(input[id] ?? field.value).trim());
+      if (!Number.isFinite(value) || Math.abs(value) > 1e6 || (positive && value < 0.0001)) {
+        throw new Error('Check ' + field.label + '.');
+      }
+      return value;
+    }
+    const surface = number('surface'), clearance = number('clearance');
+    const depth = number('depth', true), stepDown = number('stepDown', true);
+    const feed = number('feed', true), plunge = number('plunge', true);
+    if (clearance <= surface) throw new Error('Clearance Z must be above the surface.');
+    const x = number('x'), y = number('y');
+    const passes = Math.ceil(depth / stepDown);
+    const detail = type === 'circle' || type === 'rectangle' ? input.mode || 'perimeter' :
+      type === 'holes' ? input.layout || 'single' : type === 'spiral' ? input.spiralMode || 'planar' : '';
+    const lines = [comment + (detail ? ' (' + detail + ')' : '') + ' · absolute XY, mm'];
+    function limit(count) {
+      if (!Number.isFinite(count) || count > 10000) throw new Error('Too many moves. Increase the step or chord tolerance.');
+    }
+    limit(passes);
+    const fmt = value => Number(value.toFixed(5)).toString();
+    function block(code, words) {
+      limit(lines.length + 1);
+      lines.push(code + ' ' + Object.entries(words).map(([axis, value]) => axis + fmt(value)).join(' '));
+    }
+    function polar(radius, angle) {
+      return [x + radius * Math.cos(angle), y + radius * Math.sin(angle)];
+    }
+    const rad = degrees => degrees * Math.PI / 180;
+    function curved(startRadius, endRadius, start, sweep) {
+      const radius = Math.max(startRadius, endRadius);
+      const tolerance = number('tolerance', true);
+      // Bound the deviation using the maximum second derivative along the polar curve.
+      const curvatureBound = radius * sweep * sweep + 2 * Math.abs(endRadius - startRadius) * Math.abs(sweep);
+      const count = Math.max(1, Math.ceil(Math.abs(sweep) / (Math.PI / 8)),
+        Math.ceil(Math.sqrt(curvatureBound / (8 * tolerance))));
+      limit(count);
+      return Array.from({length: count + 1}, (_, i) =>
+        polar(startRadius + (endRadius - startRadius) * i / count, start + sweep * i / count));
+    }
+    function path(points, z, from = z, arc = null) {
+      const [[firstX, firstY], ...rest] = points;
+      block('G0', {Z: clearance});
+      block('G0', {X: firstX, Y: firstY});
+      block('G1', {Z: from, F: plunge});
+      if (arc) {
+        const [X, Y] = rest[0];
+        block(arc, {X, Y, I: x - firstX, J: y - firstY, F: feed});
+      }
+      rest.forEach(([X, Y], index) => {
+        if (arc) return;
+        const words = {X, Y};
+        if (from !== z) words.Z = from + (z - from) * (index + 1) / rest.length;
+        block('G1', {...words, F: feed});
+      });
+      block('G0', {Z: clearance});
+    }
+    function rectangle(left, bottom, right, top) {
+      return [[left, bottom], [right, bottom], [right, top], [left, top], [left, bottom]];
+    }
+    function fillPaths() {
+      const mode = input.mode || 'perimeter';
+      const tool = number('tool', true), step = number('stepOver', true);
+      if (step > tool) throw new Error('Stepover must not exceed the tool diameter.');
+      const band = mode === 'perimeter' ? number('width', true) : tool;
+      if (band < tool) throw new Error('Perimeter cut width must be at least the tool diameter.');
+      if (type === 'rectangle') {
+        const w = number('w', true), h = number('h', true);
+        if (mode === 'facing') {
+          const count = Math.ceil(h / step);
+          limit(count);
+          return [Array.from({length: count + 1}, (_, i) => {
+            const ends = [[x - tool / 2, y + h * i / count], [x + w + tool / 2, y + h * i / count]];
+            return i % 2 ? ends.reverse() : ends;
+          }).flat()];
+        }
+        const outer = mode === 'pocket' ? tool / 2 : (tool - band) / 2;
+        const inner = mode === 'pocket' ? Math.min(w, h) / 2 : (band - tool) / 2;
+        if (inner < outer || inner > Math.min(w, h) / 2) throw new Error('Tool or cut width does not fit the rectangle.');
+        const count = Math.ceil((inner - outer) / step);
+        limit(count);
+        return Array.from({length: count + 1}, (_, i) => {
+          const inset = count ? outer + (inner - outer) * i / count : outer;
+          return rectangle(x + inset, y + inset, x + w - inset, y + h - inset);
+        });
+      }
+      const radius = number('radius', true);
+      const outer = radius + (mode === 'facing' ? tool / 2 : mode === 'pocket' ? -tool / 2 : (band - tool) / 2);
+      const inner = mode === 'perimeter' ? radius - (band - tool) / 2 : 0;
+      if (outer < 0 || inner < 0) throw new Error('Tool or cut width does not fit the circle.');
+      const count = Math.ceil((outer - inner) / step);
+      limit(count);
+      let points = 0;
+      return Array.from({length: count + 1}, (_, i) => {
+        const r = count ? outer - (outer - inner) * i / count : outer;
+        const ring = r > 0 ? curved(r, r, 0, 2 * Math.PI) : [[x, y]];
+        points += ring.length;
+        limit(points);
+        return ring;
+      });
+    }
+    function holePoints() {
+      if (input.layout === 'corners') return rectangle(x, y, x + number('w', true), y + number('h', true)).slice(0, 4);
+      if (!input.layout || input.layout === 'single') return [[x, y]];
+      const count = number('count', true);
+      if (!Number.isInteger(count) || count < 2) throw new Error('Enter at least two holes.');
+      limit(count);
+      if (input.layout === 'circle') {
+        const radius = number('radius', true), angle = rad(number('angle'));
+        return Array.from({length: count}, (_, i) => polar(radius, angle + 2 * Math.PI * i / count));
+      }
+      const endX = number('endX'), endY = number('endY');
+      return Array.from({length: count}, (_, i) => [x + (endX - x) * i / (count - 1), y + (endY - y) * i / (count - 1)]);
+    }
+
+    let paths;
+    let arc;
+    if (type === 'rectangle' || type === 'circle') paths = fillPaths();
+    if (type === 'holes') paths = holePoints().map(point => [point]);
+    if (type === 'line') paths = [[[x, y], [number('endX'), number('endY')]]];
+    if (type === 'arc') {
+      const radius = number('radius', true), sweep = number('sweep');
+      if (!sweep || Math.abs(sweep) > 360) throw new Error('Arc sweep must be nonzero and at most 360°.');
+      const angle = rad(number('angle'));
+      if (input.arcOutput === 'native XY') {
+        arc = sweep > 0 ? 'G3' : 'G2';
+        lines.push('G17');
+        paths = [[polar(radius, angle), polar(radius, angle + rad(sweep))]];
+      } else {
+        paths = [curved(radius, radius, angle, rad(sweep))];
+      }
+    }
+    const helical = type === 'spiral' && input.spiralMode === 'helical';
+    if (type === 'spiral') {
+      const turns = number('turns');
+      if (!turns) throw new Error('Enter a nonzero number of turns.');
+      paths = [curved(number('radius', true), number('endRadius', true), rad(number('angle')), 2 * Math.PI * turns)];
+    }
+    limit(passes * paths.reduce((total, points) => total + points.length + 3, 0) + 1);
+    for (let pass = 1; pass <= passes; pass++) {
+      const z = surface - Math.min(pass * stepDown, depth);
+      const from = helical ? surface - Math.min((pass - 1) * stepDown, depth) : z;
+      for (const points of paths) path(points, z, from, arc);
+    }
+    return lines.join('\n');
+  }
+
+  function insert(source, snippet, position, placement) {
+    let cursor = placement === 'start' ? 0 : placement === 'end' ? source.length : position;
+    if (placement !== 'start' && placement !== 'end' && cursor > 0 &&
+        source[cursor] !== '\n' && source[cursor - 1] !== '\n' && cursor < source.length) {
+      cursor = source.lastIndexOf('\n', cursor - 1) + 1;
+    }
+    const before = source.slice(0, cursor), after = source.slice(cursor);
+    const prefix = before && !before.endsWith('\n') ? '\n' : '';
+    const suffix = after && !after.startsWith('\n') ? '\n' : '';
+    const insertion = prefix + snippet + suffix;
+    return {text: before + insertion + after, caret: cursor + insertion.length};
+  }
+
+  const primitives = {types, generate, insert};
+  if (typeof module !== 'undefined') module.exports = primitives;
+  else globalThis.DdcsPrimitives = primitives;
+}());

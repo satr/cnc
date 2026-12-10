@@ -140,3 +140,8 @@ th .info[open] { display:block; }
 .view-metrics td { text-align: right; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .view-metrics select { margin-top: .3rem; }
 .view-metrics small { color: #b7c9db; }
+#primitive-fields { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 8rem), 1fr)); gap: .45rem; margin-top: .5rem; }
+#primitive-fields label { display: grid; gap: .2rem; }
+#primitive-fields label[hidden] { display: none; }
+#primitive-fields input, #primitive-fields select { box-sizing: border-box; width: 100%; }
+#primitive-message { display: block; overflow-wrap: anywhere; }

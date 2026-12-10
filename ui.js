@@ -27,13 +27,14 @@ const compactViewNames = {front:'Front', top:'Top', right:'Right', orbit:'3D'};
 const viewModes = Object.keys(viewNames);
 const axisColors = ['#fa988b', '#a8d690', '#8bc6ff'];
 const toolRotationIds = ['tool-rotation-x', 'tool-rotation-y', 'tool-rotation-z'];
-const fields = ['line-numbers', 'line-descriptions', 'ddcs-commands', 'rapid', 'speed', 'mechanics', 'grid-x', 'grid-y', 'grid-z', 'axis-arrows', 'tool', 'show-status',
+const fields = ['line-numbers', 'line-descriptions', 'command-set', 'rapid', 'speed', 'mechanics', 'grid-x', 'grid-y', 'grid-z', 'axis-arrows', 'tool', 'show-status',
   'grid-step', 'tool-direction', ...toolRotationIds];
 let storage;
 try { storage = globalThis.localStorage; } catch { /* Local storage may be disabled. */ }
 const restored = DdcsSettings.load(storage);
 const compact = window.matchMedia('(max-width: 760px)');
 const drawerIds = ['program-panel', 'setup-panel', 'display-panel'];
+const primitiveSettings = restored.primitives && typeof restored.primitives === 'object' ? restored.primitives : {};
 const drawerDefaults = !compact.matches;
 let activeView = Number.isInteger(restored.activeView) && viewModes[restored.activeView] ?
   restored.activeView : viewModes.indexOf('top');
@@ -70,7 +71,7 @@ function persist() {
     return [id, control.type === 'checkbox' ? control.checked : control.value];
   }));
   DdcsSettings.store(storage, {
-    values, editorWidth: Number(byId('editor-splitter').getAttribute('aria-valuenow')), fileName, time: currentTime, activeView, details: byId('reversal-details').open,
+    values, primitives: primitiveSettings, primitiveType: byId('primitive-type').value, editorWidth: Number(byId('editor-splitter').getAttribute('aria-valuenow')), fileName, time: currentTime, activeView, details: byId('reversal-details').open,
     drawers: Object.fromEntries(drawerIds.map(id => [id, byId(id).open])),
     compactDrawers: compact.matches,
     axes: axisRows.map(({start, gap, preload}) => [start.value, gap.value, preload.value]),
@@ -368,7 +369,7 @@ function refreshProgramLines() {
   const numbers = byId('line-numbers').checked;
   const descriptions = byId('line-descriptions').checked;
   const rows = document.createDocumentFragment();
-  const ddcsOnly = byId('ddcs-commands').checked;
+  const ddcsOnly = byId('command-set').value === 'ddcs';
   for (const {line, description, unsupported} of DdcsModel.programLines(program.value, ddcsOnly)) {
     const row = document.createElement('div');
     if (numbers) {
@@ -650,21 +651,96 @@ function downloadText(text, name, type) {
   link.click();
   setTimeout(() => URL.revokeObjectURL(url), 1000);
 }
-function updateCommandSet() {
-  const ddcsOnly = byId('ddcs-commands').checked;
-  byId('all-commands').checked = !ddcsOnly;
-  byId('command-set-name').textContent = ddcsOnly ? 'DDCS V4.1' : 'All commands';
-  refreshProgramAnnotations();
+const primitiveType = byId('primitive-type');
+const primitiveFields = byId('primitive-fields');
+const primitiveMessage = byId('primitive-message');
+for (const [type, spec] of Object.entries(DdcsPrimitives.types)) {
+  primitiveType.add(new Option(spec.label, type));
+}
+if (Object.hasOwn(DdcsPrimitives.types, restored.primitiveType)) primitiveType.value = restored.primitiveType;
+
+function primitiveKey() {
+  const type = primitiveType.value;
+  return DdcsPrimitives.types[type].template ? type + '-' + byId('command-set').value : type;
+}
+function primitiveInput() {
+  return Object.fromEntries([...primitiveFields.querySelectorAll('[data-primitive]')].map(control =>
+    [control.dataset.primitive, control.value]));
+}
+function updatePrimitiveFields() {
+  const values = primitiveInput();
+  for (const control of primitiveFields.querySelectorAll('[data-primitive]')) {
+    const id = control.dataset.primitive;
+    const type = primitiveType.value;
+    const layoutFields = {count: ['row', 'circle'], endX: ['row'], endY: ['row'],
+      radius: ['circle'], angle: ['circle'], w: ['corners'], h: ['corners']};
+    control.parentElement.hidden = (id === 'width' && values.mode !== 'perimeter') ||
+      (type === 'holes' && Object.hasOwn(layoutFields, id) && !layoutFields[id].includes(values.layout)) ||
+      (id === 'arcOutput' && byId('command-set').value === 'ddcs');
+  }
+}
+function renderPrimitive() {
+  const {template, fields} = DdcsPrimitives.types[primitiveType.value];
+  const saved = primitiveSettings[primitiveKey()] || {};
+  primitiveFields.replaceChildren();
+  byId('primitive-default').hidden = !template;
+  primitiveMessage.textContent = '';
+  for (const {id, label, value, options} of fields || [{id: 'template', label: 'Template commands', value: template}]) {
+    const control = document.createElement(template ? 'textarea' : options ? 'select' : 'input');
+    const wrapper = document.createElement('label');
+    wrapper.append(label, control);
+    control.dataset.primitive = id;
+    if (options) for (const option of options) control.add(new Option(option, option));
+    if (!template && !options) control.inputMode = 'decimal';
+    control.value = saved[id] ?? value;
+    primitiveFields.append(wrapper);
+  }
+  updatePrimitiveFields();
 }
 
-byId('ddcs-commands').addEventListener('change', updateCommandSet);
+function rememberPrimitive() {
+  primitiveSettings[primitiveKey()] = primitiveInput();
+  updatePrimitiveFields();
+  persist();
+}
+
+function updateCommandSet() {
+  refreshProgramAnnotations();
+  renderPrimitive();
+}
+byId('command-set').addEventListener('change', updateCommandSet);
+primitiveType.addEventListener('change', () => { renderPrimitive(); persist(); });
+primitiveFields.addEventListener('input', rememberPrimitive);
+primitiveFields.addEventListener('change', rememberPrimitive);
+byId('primitive-default').addEventListener('click', () => {
+  primitiveFields.querySelector('textarea').value = DdcsPrimitives.types[primitiveType.value].template;
+  rememberPrimitive();
+});
+byId('primitive-insert').addEventListener('click', () => {
+  const type = primitiveType.value;
+  try {
+    const ddcsOnly = byId('command-set').value === 'ddcs';
+    const input = primitiveInput();
+    if (ddcsOnly) input.arcOutput = 'segments';
+    const snippet = DdcsPrimitives.generate(type, input);
+    DdcsModel.validateCommands(snippet, ddcsOnly);
+    const insertion = DdcsPrimitives.insert(program.value, snippet, program.selectionStart, type);
+    program.value = insertion.text;
+    program.setSelectionRange(insertion.caret, insertion.caret);
+    program.dispatchEvent(new Event('input', {bubbles: true}));
+    byId('program-panel').open = true;
+    primitiveMessage.textContent = 'Inserted ' + DdcsPrimitives.types[type].label.toLowerCase() + '.';
+  } catch (error) {
+    primitiveMessage.textContent = error.message;
+  }
+});
 
 async function saveFile(asNew) {
   const content = byId('program').value;
   const suggestedName = fileName || 'program.nc';
   try {
     try {
-      DdcsModel.validateCommands(content, byId('ddcs-commands').checked);
+      DdcsModel.validateCommands(content, byId('command-set').value === 'ddcs');
     } catch (error) {
       byId('program-error').textContent = error.message;
       byId('program-error').hidden = false;
@@ -708,6 +784,7 @@ byId('export').addEventListener('click', () => {
   downloadText(rows.join('\n') + '\n', 'ddcs-simulation.csv', 'text/csv');
 });
 restore();
+if (!restored.values?.['command-set'] && restored.values?.['ddcs-commands']) byId('command-set').value = 'ddcs';
 updateEditorWidth(restored.editorWidth ?? Number(restored.values?.['editor-width'] ?? 55));
 updateCommandSet();
 updateMechanics();

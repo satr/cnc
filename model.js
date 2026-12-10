@@ -3,7 +3,7 @@
   'use strict';
   const axes = ['X', 'Y', 'Z'];
   const header = ['G21', 'G90', 'G54'];
-  const coordinate = /^([XYZF])([+-]?(?:\d+(?:\.\d+)?|\.\d+))$/;
+  const coordinate = /^([XYZFIJ])([+-]?(?:\d+(?:\.\d+)?|\.\d+))$/;
 
   const ddcsOperations = {
     G0: 'Rapid move', G1: 'Feed move', G4: 'Dwell', G21: 'Millimeters',
@@ -98,10 +98,21 @@
     if (header.some((word, index) => lines[index]?.text !== word) || lines.at(-1)?.text !== 'M30') {
       throw new Error('Expected G21, G90, G54 and final M30.');
     }
+    let firstMotion = header.length;
+    let endProgram = lines.length - 1;
+    while (firstMotion < endProgram && header.includes(lines[firstMotion].text)) firstMotion++;
+    while (endProgram > firstMotion && lines[endProgram - 1].text === 'M30') endProgram--;
     let position = start.slice();
     let time = 0;
-    return lines.slice(3, -1).map(({text, line}) => {
+    let xyPlane = false;
+    return lines.slice(firstMotion, endProgram).flatMap(({text, line}) => {
+      if (text === 'G17') {
+        xyPlane = true;
+        return [];
+      }
       const [code, ...words] = text.split(/\s+/);
+      const arc = code === 'G2' || code === 'G3';
+      const centerOffset = [0, 0];
       const end = position.slice();
       const seen = new Set();
       let feed = rapid;
@@ -112,20 +123,50 @@
         }
         seen.add(match[1]);
         if (match[1] === 'F') feed = Number(match[2]);
-        else end[axes.indexOf(match[1])] = Number(match[2]);
+        else if ('IJ'.includes(match[1])) {
+          if (!arc) throw new Error('Arc center word outside an arc at line ' + line + '.');
+          centerOffset['IJ'.indexOf(match[1])] = Number(match[2]);
+        } else end[axes.indexOf(match[1])] = Number(match[2]);
       }
-      if (!['G0', 'G1'].includes(code) || (code === 'G1') !== seen.has('F') ||
+      if ((code !== 'G0' && code !== 'G1' && !arc) || (code !== 'G0') !== seen.has('F') ||
           !axes.some(axis => seen.has(axis)) || !(feed > 0)) {
         throw new Error('Unsupported motion or feed at line ' + line + '.');
       }
-      const duration = Math.hypot(...end.map((value, i) => value - position[i])) * 60 / feed;
-      if (!Number.isFinite(duration) || !Number.isFinite(time + duration)) {
-        throw new Error('Motion duration outside numeric range at line ' + line + '.');
+      let points = [end];
+      if (arc) {
+        if (!xyPlane || !(seen.has('I') || seen.has('J'))) {
+          throw new Error('Expected G17 and incremental I/J arc center at line ' + line + '.');
+        }
+        const [cx, cy] = centerOffset.map((offset, axis) => position[axis] + offset);
+        const radius = Math.hypot(...centerOffset);
+        const endRadius = Math.hypot(end[0] - cx, end[1] - cy);
+        if (!radius || Math.abs(radius - endRadius) > 0.00005) {
+          throw new Error('Arc endpoints disagree with the center at line ' + line + '.');
+        }
+        const startAngle = Math.atan2(position[1] - cy, position[0] - cx);
+        const endAngle = Math.atan2(end[1] - cy, end[0] - cx);
+        const direction = code === 'G2' ? -1 : 1;
+        const turn = 2 * Math.PI;
+        const angle = ((direction * (endAngle - startAngle)) % turn + turn) % turn || turn;
+        const count = Math.ceil(Math.max(angle / (Math.PI / 36), angle * Math.sqrt(radius / 0.08)));
+        if (!Number.isFinite(count) || count > 10000) throw new Error('Arc is too large at line ' + line + '.');
+        points = Array.from({length: count}, (_, i) => {
+          if (i === count - 1) return end;
+          const fraction = (i + 1) / count;
+          const theta = startAngle + direction * angle * fraction;
+          return [cx + radius * Math.cos(theta), cy + radius * Math.sin(theta), position[2] + (end[2] - position[2]) * fraction];
+        });
       }
-      const move = {start: position, end, duration, time, line};
-      position = end;
-      time += duration;
-      return move;
+      return points.map(target => {
+        const duration = Math.hypot(...target.map((value, i) => value - position[i])) * 60 / feed;
+        if (!Number.isFinite(duration) || !Number.isFinite(time + duration)) {
+          throw new Error('Motion duration outside numeric range at line ' + line + '.');
+        }
+        const move = {start: position, end: target, duration, time, line};
+        position = target;
+        time += duration;
+        return move;
+      });
     });
   }
 

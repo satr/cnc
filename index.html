@@ -4,11 +4,12 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>DDCS NC Simulator</title>
-  <link rel="stylesheet" href="style.css?v=metrics-mode">
-  <script defer src="model.js"></script>
+  <link rel="stylesheet" href="style.css?v=primitives">
+  <script defer src="model.js?v=primitives"></script>
   <script defer src="view.js"></script>
   <script defer src="settings.js"></script>
-  <script defer src="ui.js?v=command-visible"></script>
+  <script defer src="primitives.js?v=primitives"></script>
+  <script defer src="ui.js?v=primitives"></script>
 </head>
 <body>
   <main>
@@ -78,12 +79,12 @@
           <input id="file" type="file" accept=".nc,.txt,.gcode" hidden aria-label="Open local NC file">
           <output id="file-status" aria-live="polite"></output>
         </div>
-        <details class="command-sets">
-          <summary>Command sets · <span id="command-set-name">All commands</span></summary>
-          <label><input id="all-commands" type="checkbox" checked disabled> All commands</label>
-          <label><input id="ddcs-commands" type="checkbox"> DDCS V4.1 Fusion 360 post-processor</label>
-          <p>Checks which commands can be saved. Playback supports only the simulator’s linear-motion subset.</p>
-        </details>
+        <label>Command set
+          <select id="command-set">
+            <option value="all">All commands</option>
+            <option value="ddcs">DDCS V4.1 Fusion 360 post-processor</option>
+          </select>
+        </label>
         <div class="editor-options">
           <label><input id="line-numbers" type="checkbox" checked> Line numbers</label>
           <label><input id="line-descriptions" type="checkbox" checked> Operations</label>
@@ -105,6 +106,15 @@ M30</textarea>
         </div>
         <p id="program-error" role="status" hidden></p>
         <button type="submit">Preview edits</button>
+      </details>
+      <details id="primitives-panel" class="control-card">
+        <summary>NC primitives</summary>
+        <p>Generated paths use absolute XY coordinates in millimeters and your clearance Z.</p>
+        <label>Primitive <select id="primitive-type"></select></label>
+        <div id="primitive-fields"></div>
+        <button id="primitive-default" type="button" hidden>Load default</button>
+        <button id="primitive-insert" type="button">Insert into program</button>
+        <output id="primitive-message" role="status"></output>
       </details>
       <details id="setup-panel" class="control-card" open>
         <summary>Machine setup and backlash</summary>
