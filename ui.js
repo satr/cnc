@@ -72,7 +72,7 @@ function persist() {
     return [id, control.type === 'checkbox' ? control.checked : control.value];
   }));
   DdcsSettings.store(storage, {
-    values, primitives: primitiveSettings, primitiveType: byId('primitive-type').value, editorWidth: Number(byId('editor-splitter').getAttribute('aria-valuenow')), fileName, time: currentTime, activeView, details: byId('reversal-details').open,
+    values, planningTab: byId('planning-tabs').dataset.active, primitives: primitiveSettings, primitiveType: byId('primitive-type').value, editorWidth: Number(byId('editor-splitter').getAttribute('aria-valuenow')), fileName, time: currentTime, activeView, details: byId('reversal-details').open,
     drawers: Object.fromEntries(drawerIds.map(id => [id, byId(id).open])),
     compactDrawers: compact.matches,
     axes: axisRows.map(({start, gap, preload}) => [start.value, gap.value, preload.value]),
@@ -818,6 +818,46 @@ function downloadText(text, name, type) {
   link.click();
   setTimeout(() => URL.revokeObjectURL(url), 1000);
 }
+const planningTabs = byId('planning-tabs');
+const planningButtons = [...planningTabs.querySelectorAll('button')];
+function selectPlanningTab(id, focus = false) {
+  planningTabs.dataset.active = id;
+  for (const button of planningButtons) {
+    const active = button.id === id;
+    const panel = byId(button.getAttribute('aria-controls'));
+    button.setAttribute('aria-selected', String(active));
+    button.tabIndex = active ? 0 : -1;
+    panel.classList.toggle('planning-active', active);
+    if (!compact.matches && active) panel.open = true;
+    if (active && focus) button.focus();
+  }
+}
+function updatePlanningLayout() {
+  for (const button of planningButtons) {
+    const panel = byId(button.getAttribute('aria-controls'));
+    if (compact.matches) {
+      panel.removeAttribute('role');
+      panel.removeAttribute('aria-labelledby');
+    } else {
+      panel.setAttribute('role', 'tabpanel');
+      panel.setAttribute('aria-labelledby', button.id);
+    }
+  }
+  selectPlanningTab(planningTabs.dataset.active);
+}
+for (const [index, button] of planningButtons.entries()) {
+  button.addEventListener('click', () => { selectPlanningTab(button.id); persist(); });
+  button.addEventListener('keydown', event => {
+    const targets = {ArrowLeft: 1 - index, ArrowRight: 1 - index, Home: 0, End: 1};
+    if (!Object.hasOwn(targets, event.key)) return;
+    event.preventDefault();
+    selectPlanningTab(planningButtons[targets[event.key]].id, true);
+    persist();
+  });
+}
+planningTabs.dataset.active = restored.planningTab === 'setup-tab' ? 'setup-tab' : 'primitives-tab';
+compact.addEventListener('change', updatePlanningLayout);
+
 const primitiveType = byId('primitive-type');
 const primitiveFields = byId('primitive-fields');
 const primitiveMessage = byId('primitive-message');
@@ -873,6 +913,105 @@ function coordinateHelp(type, layout, axis) {
   return 'Absolute ' + axis.toUpperCase() + ' coordinate of ' + anchor + ', in mm from the work origin.';
 }
 
+const diagram = byId('primitive-diagram');
+const diagramViews = [byId('primitive-plan'), byId('primitive-elevation')];
+const diagramCoordinates = ['X', 'Y', 'Z'];
+const svgNamespace = 'http://www.w3.org/2000/svg';
+for (const view of diagramViews) {
+  view.querySelector('text').textContent = view.querySelector('title').textContent;
+}
+
+function drawPrimitiveView(view, axes, moves) {
+  const group = view.querySelector('g');
+  const points = moves.map(move => axes.map(axis => move.point[axis]));
+  const starts = points[0];
+  const low = starts.slice(), high = starts.slice();
+  for (const point of points) {
+    point.forEach((value, i) => {
+      low[i] = Math.min(low[i], value);
+      high[i] = Math.max(high[i], value);
+    });
+  }
+  const {height} = view.viewBox.baseVal;
+  const scale = Math.min(290 / Math.max(high[0] - low[0], 0.001),
+    (height - 72) / Math.max(high[1] - low[1], 0.001));
+  const project = ([x, y]) => [180 + (x - (low[0] + high[0]) / 2) * scale,
+    (height + 16) / 2 - (y - (low[1] + high[1]) / 2) * scale];
+  const roundedPoint = point => project(point).map(value => value.toFixed(2)).join(' ');
+  const paths = {rapid: [], cut: []};
+  moves.forEach(({rapid}, i) => {
+    if (i) paths[rapid ? 'rapid' : 'cut'].push('M' + roundedPoint(points[i - 1]) + 'L' + roundedPoint(points[i]));
+  });
+  group.replaceChildren();
+  for (const [kind, commands] of Object.entries(paths)) {
+    const path = document.createElementNS(svgNamespace, 'path');
+    path.setAttribute('class', 'diagram-' + kind);
+    path.setAttribute('d', commands.join(' '));
+    group.append(path);
+  }
+  const marker = document.createElementNS(svgNamespace, 'circle');
+  const [cx, cy] = project(starts);
+  marker.setAttribute('cx', cx);
+  marker.setAttribute('cy', cy);
+  marker.setAttribute('r', '4');
+  marker.setAttribute('class', 'diagram-origin');
+  group.append(marker);
+  for (const [i, axis] of axes.entries()) {
+    const text = document.createElementNS(svgNamespace, 'text');
+    text.setAttribute('class', 'diagram-label');
+    text.setAttribute('x', i ? '12' : '348');
+    text.setAttribute('y', String(height - 10));
+    if (!i) text.setAttribute('text-anchor', 'end');
+    text.textContent = diagramCoordinates[axis] + ' ' + Number(low[i].toFixed(3)) + ' … ' + Number(high[i].toFixed(3));
+    group.append(text);
+  }
+}
+
+let diagramFrame;
+function schedulePrimitiveDiagram() {
+  if (diagramFrame !== undefined) cancelAnimationFrame(diagramFrame);
+  diagramFrame = requestAnimationFrame(() => {
+    diagramFrame = undefined;
+    const type = primitiveType.value;
+    const spec = DdcsPrimitives.types[type];
+    diagram.hidden = Boolean(spec.template);
+    if (diagram.hidden) return;
+    const inputs = primitiveInput();
+    if (byId('command-set').value === 'ddcs') inputs.arcOutput = 'segments';
+    const values = byId('primitive-diagram-values');
+    values.replaceChildren();
+    for (const field of spec.fields) {
+      const control = primitiveFields.querySelector('[data-primitive="' + field.id + '"]');
+      if (control.disabled || control.closest('.primitive-field').hidden) continue;
+      const name = document.createElement('dt');
+      const value = document.createElement('dd');
+      name.textContent = field.label;
+      value.textContent = control.selectedOptions?.[0]?.textContent ??
+        (control.type === 'checkbox' ? (control.checked ? diagram.dataset.on : diagram.dataset.off) : control.value);
+      values.append(name, value);
+    }
+    const message = byId('primitive-diagram-message');
+    try {
+      if (!DdcsPrimitives.canRampContour(type, inputs)) delete inputs.retractBetween;
+      const snippet = DdcsPrimitives.generate(type, inputs);
+      const source = DdcsPrimitives.assemble(snippet);
+      const sourceLines = source.split('\n');
+      const {samples} = DdcsModel.simulate(source, {start: [0, 0, 0], rapid: 200, gap: [0, 0, 0], preload: [1, 1, 1]});
+      // Discard the assumed approach from the simulator origin to the first XY point.
+      const firstXY = samples.findIndex(({line}) => /^G0 X/.test(sourceLines[line - 1] || ''));
+      const moves = samples.slice(Math.max(firstXY, 0)).map(({command, line}) =>
+        ({point: command, rapid: /^G0 /.test(sourceLines[line - 1] || '')}));
+      drawPrimitiveView(diagramViews[0], [0, 1], moves);
+      drawPrimitiveView(diagramViews[1], [0, 2], moves);
+      message.textContent = '';
+      for (const view of diagramViews) view.removeAttribute('hidden');
+    } catch (error) {
+      for (const view of diagramViews) view.setAttribute('hidden', '');
+      message.textContent = error.message;
+    }
+  });
+}
+
 function updatePrimitiveFields() {
   const values = primitiveInput();
   for (const control of primitiveFields.querySelectorAll('[data-primitive]')) {
@@ -888,6 +1027,7 @@ function updatePrimitiveFields() {
       (type === 'holes' && Object.hasOwn(layoutFields, id) && !layoutFields[id].includes(values.layout)) ||
       (id === 'arcOutput' && byId('command-set').value === 'ddcs');
   }
+  schedulePrimitiveDiagram();
 }
 function renderPrimitive() {
   const {template, fields} = DdcsPrimitives.types[primitiveType.value];
@@ -1013,6 +1153,7 @@ byId('export').addEventListener('click', () => {
   downloadText(rows.join('\n') + '\n', 'ddcs-simulation.csv', 'text/csv');
 });
 restore();
+updatePlanningLayout();
 if (!restored.values?.['command-set'] && restored.values?.['ddcs-commands']) byId('command-set').value = 'ddcs';
 updateEditorWidth(restored.editorWidth ?? Number(restored.values?.['editor-width'] ?? 55));
 updateCommandSet();

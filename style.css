@@ -175,3 +175,28 @@ th .info[open] { display:block; }
 .primitive-field > .info:not([open]) > span { display: none; }
 .primitive-field > .info > span { grid-column: 1 / -1; max-width: none; }
 .primitive-field > .info::details-content { grid-column: 1 / -1; }
+
+#planning-panels { grid-column: 1 / -1; min-width: 0; }
+#planning-tabs { display: none; }
+#primitive-diagram { margin: .65rem 0 0; min-width: 0; }
+#primitive-diagram figcaption { font-weight: 600; }
+.primitive-diagram-key { display: flex; gap: .75rem; font-size: .85rem; margin-block: .35rem; }
+#primitive-diagram svg { display: block; border-radius: .35rem; margin-bottom: .35rem; }
+#primitive-diagram svg[hidden] { display: none; }
+.diagram-label { fill: #b7c9db; font: 13px system-ui, sans-serif; }
+path.diagram-cut, path.diagram-rapid { fill: none; stroke-width: 1.7; }
+path.diagram-cut { stroke: #8bc6ff; }
+.diagram-rapid { color: #ffca79; stroke: #ffca79; stroke-dasharray: 4 3; }
+.diagram-origin { fill: #e7eef5; }
+#primitive-diagram-values { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: .15rem .5rem; margin: .4rem 0 0; font-size: .85rem; }
+#primitive-diagram-values dd { margin: 0; text-align: right; overflow-wrap: anywhere; }
+#primitive-diagram-message:empty { display: none; }
+@media (min-width: 761px) {
+  #program-panel { grid-column: 1 / -1; }
+  #planning-tabs { display: flex; gap: .35rem; }
+  #planning-tabs button[aria-selected="true"] { border-color: #9ac9fa; background: #213c56; }
+  #planning-panels > details:not(.planning-active), #planning-panels > details > summary { display: none; }
+  .primitive-workspace { display: grid; grid-template-columns: minmax(0, 3fr) minmax(0, 2fr); gap: 1rem; }
+}
+.primitive-diagram-key > span::before { content: ''; display: inline-block; width: 1.2rem; margin-right: .25rem; border-top: 2px solid currentColor; vertical-align: middle; }
+.primitive-diagram-key > .diagram-rapid::before { border-top-style: dashed; }
