@@ -51,9 +51,9 @@
               <option value="-X">−X</option><option value="+X">+X</option>
             </select>
           </label>
-          <label>Rotate X° <input id="tool-rotation-x" type="text" inputmode="decimal" value="0"></label>
-          <label>Rotate Y° <input id="tool-rotation-y" type="text" inputmode="decimal" value="0"></label>
-          <label>Rotate Z° <input id="tool-rotation-z" type="text" inputmode="decimal" value="0"></label>
+          <label>X° <input id="tool-rotation-x" type="text" inputmode="decimal" value="0"></label>
+          <label>Y° <input id="tool-rotation-y" type="text" inputmode="decimal" value="0"></label>
+          <label>Z° <input id="tool-rotation-z" type="text" inputmode="decimal" value="0"></label>
           <span data-help="Choose where the cone tip points. Extra rotations apply about the fixed world axes in X, Y, Z order. The tip stays on the path. Spin around a cone's own centerline looks the same."></span>
           <output id="tool-status" aria-live="polite"></output>
         </div>
@@ -77,7 +77,13 @@
           <input id="file" type="file" accept=".nc,.txt,.gcode" hidden aria-label="Open local NC file">
           <output id="file-status" aria-live="polite"></output>
         </div>
-        <textarea id="program" aria-label="NC program text" autocapitalize="off" autocomplete="off" required spellcheck="false">G21
+        <div class="editor-options">
+          <label><input id="line-numbers" type="checkbox" checked> Line numbers</label>
+          <label><input id="line-descriptions" type="checkbox" checked> Operations</label>
+        </div>
+        <div class="program-editor">
+          <div id="program-lines" aria-label="Program line information"></div>
+          <textarea id="program" wrap="off" aria-describedby="program-error" aria-label="NC program text" autocapitalize="off" autocomplete="off" required spellcheck="false">G21
 G90
 G54
 G0 Z2
@@ -87,6 +93,8 @@ G1 X10 Y0 Z1 F60
 G1 X15 Y-2 F60
 G1 X20 Y0 Z2 F60
 M30</textarea>
+        </div>
+        <p id="program-error" role="status" hidden></p>
         <button type="submit">Preview edits</button>
       </details>
       <details id="setup-panel" class="control-card" open>

@@ -5,8 +5,24 @@
   const header = ['G21', 'G90', 'G54'];
   const coordinate = /^([XYZF])([+-]?(?:\d+(?:\.\d+)?|\.\d+))$/;
 
+  const operations = {
+    G21: 'Millimeters', G90: 'Absolute coordinates', G54: 'Work offset',
+    G0: 'Rapid move', G1: 'Feed move', M30: 'End program'
+  };
+
+  function programLines(source) {
+    return source.split(/\r?\n/).map((raw, index) => {
+      const text = raw.replace(/\([^()]*\)/g, ' ').split(';', 1)[0]
+        .trim().replace(/^N\d+(?=\s|[GM]|$)\s*/i, '').toUpperCase();
+      const code = text.split(/\s+/, 1)[0];
+      const description = Object.hasOwn(operations, code) ? operations[code] :
+        text ? 'Unsupported block' : raw.trim() ? 'Comment' : '';
+      return {text, line: index + 1, description};
+    });
+  }
+
   function parseProgram(source, start, rapid) {
-    const lines = source.split(/\r?\n/).map((text, index) => ({text: text.trim(), line: index + 1}))
+    const lines = programLines(source)
       .filter(record => record.text.length > 0);
     if (header.some((word, index) => lines[index]?.text !== word) || lines.at(-1)?.text !== 'M30') {
       throw new Error('Expected G21, G90, G54 and final M30.');
@@ -81,6 +97,6 @@
     return {samples, reversals, maximumError, endpointError: table.map((value, i) => value - samples.at(-1).command[i])};
   }
 
-  if (typeof module !== 'undefined') module.exports = {simulate};
-  else globalThis.DdcsModel = {simulate};
+  if (typeof module !== 'undefined') module.exports = {simulate, programLines};
+  else globalThis.DdcsModel = {simulate, programLines};
 }());

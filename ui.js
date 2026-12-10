@@ -27,7 +27,7 @@ const compactViewNames = {front:'Front', top:'Top', right:'Right', orbit:'3D'};
 const viewModes = Object.keys(viewNames);
 const axisColors = ['#fa988b', '#a8d690', '#8bc6ff'];
 const toolRotationIds = ['tool-rotation-x', 'tool-rotation-y', 'tool-rotation-z'];
-const fields = ['program', 'rapid', 'speed', 'mechanics', 'grid-x', 'grid-y', 'grid-z', 'axis-arrows', 'tool',
+const fields = ['line-numbers', 'line-descriptions', 'rapid', 'speed', 'mechanics', 'grid-x', 'grid-y', 'grid-z', 'axis-arrows', 'tool',
   'grid-step', 'tool-direction', ...toolRotationIds];
 let storage;
 try { storage = globalThis.localStorage; } catch { /* Local storage may be disabled. */ }
@@ -305,11 +305,77 @@ function draw(panel) {
   ctx.fillText(viewNames[panel.select.value], 16, 358);
   if (byId('tool').checked) drawTool(ctx, panel, result.mechanics ? sample.table : sample.command);
 }
+const program = byId('program');
+const lineDisplay = byId('program-lines');
+let activeLine = 0;
+let previewedSource;
+
+function syncProgramScroll() {
+  lineDisplay.scrollTop = program.scrollTop;
+}
+
+function refreshProgramLines() {
+  const numbers = byId('line-numbers').checked;
+  const descriptions = byId('line-descriptions').checked;
+  const rows = document.createDocumentFragment();
+  for (const {line, description} of DdcsModel.programLines(program.value)) {
+    const row = document.createElement('div');
+    if (numbers) {
+      const number = document.createElement('span');
+      number.className = 'line-number';
+      number.textContent = line;
+      row.append(number);
+    }
+    if (descriptions) {
+      const label = document.createElement('span');
+      label.className = 'line-description';
+      label.textContent = description;
+      label.title = description;
+      row.append(label);
+    }
+    rows.append(row);
+  }
+  lineDisplay.replaceChildren(rows);
+  activeLine = 0;
+  syncProgramScroll();
+}
+
+function highlightProgramLine(line) {
+  if (line === activeLine) return;
+  lineDisplay.children[activeLine - 1]?.classList.remove('active');
+  activeLine = line;
+  const row = lineDisplay.children[line - 1];
+  if (!row) return;
+  row.classList.add('active');
+  const top = row.offsetTop;
+  if (top < program.scrollTop || top + row.offsetHeight > program.scrollTop + program.clientHeight) {
+    program.scrollTop = top - (program.clientHeight - row.offsetHeight) / 2;
+  }
+  syncProgramScroll();
+}
+
+program.addEventListener('scroll', syncProgramScroll);
+program.addEventListener('input', () => {
+  pause();
+  refreshProgramLines();
+  byId('program-error').hidden = true;
+  byId('play').disabled = program.value !== previewedSource || !(Number(byId('timeline').max) > 0);
+});
+for (const id of ['line-numbers', 'line-descriptions']) {
+  byId(id).addEventListener('change', () => {
+    const line = activeLine;
+    refreshProgramLines();
+    highlightProgramLine(line);
+    persist();
+  });
+}
+
 function seek(time) {
   currentTime = time;
   byId('timeline').value = time;
   const total = result?.samples.at(-1).time ?? 0;
   const point = result && DdcsView.atTime(result.samples, time);
+  highlightProgramLine(program.value === previewedSource ? point?.line || 0 : 0);
   byId('clock').value = time.toFixed(2) + ' / ' + total.toFixed(2) + ' s' + (point?.line ? ' · line ' + point.line : '');
   if (compact.matches) draw(panels[activeView]);
   else panels.forEach(draw);
@@ -349,6 +415,10 @@ function tick(timestamp) {
 function run(event, time) {
   event?.preventDefault();
   pause();
+  previewedSource = program.value;
+  refreshProgramLines();
+  const programError = byId('program-error');
+  programError.hidden = true;
   const mechanics = byId('mechanics').checked;
   try {
     result = DdcsModel.simulate(byId('program').value, {
@@ -382,6 +452,8 @@ function run(event, time) {
   } catch (error) {
     result = undefined;
     byId('status').textContent = error.message;
+    programError.textContent = error.message;
+    programError.hidden = false;
     byId('summary').textContent = '';
     byId('reversals').textContent = '';
   }
@@ -393,7 +465,7 @@ function run(event, time) {
   for (const id of ['timeline', 'play', 'restart', 'finish']) byId(id).disabled = total === 0;
   panels.forEach(rebuild);
   seek(Number.isFinite(time) ? Math.min(total, Math.max(0, time)) : total);
-  if (event && compact.matches) byId('workspace').scrollIntoView();
+  if (event && result && compact.matches) byId('workspace').scrollIntoView();
   persist();
 }
 byId('settings').addEventListener('submit', run);

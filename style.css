@@ -97,3 +97,25 @@ th:last-child .info > span, .tool-pose .info > span { left: auto; right: 0; }
   .reversal-heading { flex-wrap: wrap; }
   pre { max-width: 100%; white-space: pre-wrap; overflow-wrap: anywhere; }
 }
+
+.editor-options { display:flex; flex-wrap:wrap; gap:.3rem 1rem; margin-top:.5rem; }
+.program-editor { display:flex; margin-top:.5rem; }
+.program-editor textarea, #program-lines {
+  font: 16px/24px monospace;
+  height: 12rem;
+  padding: 6px;
+  margin: 0;
+  box-sizing: border-box;
+}
+.program-editor textarea { flex:1; min-width:0; resize:none; }
+#program-lines { overflow:hidden; border:1px solid #627d96; flex:none; }
+#program-lines > div { height:24px; display:flex; gap:.6rem; white-space:nowrap; }
+#program-lines .line-number { min-width:2ch; text-align:right; }
+#program-lines .line-description { font-size:.75em; max-width:9ch; overflow:hidden; text-overflow:ellipsis; }
+#program-lines .active { background:#294d6a; color:white; }
+#program-error { color:#fa988b; margin:.4rem 0; }
+@media (min-width:761px) {
+  #program-lines .line-description { max-width:22ch; }
+}
+#program-lines { position:relative; min-width: 4px; }
+#program-lines:has(> div:empty) { padding-inline:0; }
