@@ -137,7 +137,6 @@ th .info[open] { display:block; }
 .view-metrics th:last-child { width: auto; }
 .view-metrics thead th:not(:first-child) { text-align: right; }
 .view-metrics th { overflow-wrap: anywhere; }
-.view-metrics td { text-align: right; }
-.view-metrics td span { display: block; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.view-metrics .metric-peak { color: #b7c9db; }
+.view-metrics td { text-align: right; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.view-metrics select { margin-top: .3rem; }
 .view-metrics small { color: #b7c9db; }

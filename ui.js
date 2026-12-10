@@ -74,7 +74,7 @@ function persist() {
     drawers: Object.fromEntries(drawerIds.map(id => [id, byId(id).open])),
     compactDrawers: compact.matches,
     axes: axisRows.map(({start, gap, preload}) => [start.value, gap.value, preload.value]),
-    views: panels.map(({select, yaw, pitch}) => [select.value, yaw, pitch])
+    views: panels.map(({select, yaw, pitch, metricMode}) => [select.value, yaw, pitch, metricMode.value])
   });
 }
 function restore() {
@@ -99,6 +99,7 @@ function restore() {
     if (viewModes.includes(saved[0])) panel.select.value = saved[0];
     if (Number.isFinite(saved[1])) panel.yaw = saved[1];
     if (Number.isFinite(saved[2])) panel.pitch = Math.max(-Math.PI / 2, Math.min(Math.PI / 2, saved[2]));
+    panel.metricMode.value = saved[3] === 'peaks' ? 'peaks' : 'current';
     panel.canvas.classList.toggle('orbit', panel.select.value === 'orbit');
   });
   byId('reversal-details').open = restored.details === true;
@@ -132,9 +133,13 @@ function createPanel(view, index) {
   metrics.className = 'view-metrics';
   const command = document.createElement('p');
   const description = document.createElement('p');
+  const metricMode = document.createElement('select');
+  metricMode.setAttribute('aria-label', label + ' metrics');
+  metricMode.add(new Option('Current', 'current'));
+  metricMode.add(new Option('Peaks', 'peaks'));
   const table = document.createElement('table');
   const heading = table.createTHead().insertRow();
-  for (const text of ['Metric', 'X', 'Y', 'Z', 'Magnitude']) {
+  for (const text of ['Metric', 'X', 'Y', 'Z', '|XYZ|']) {
     const cell = document.createElement('th');
     cell.scope = 'col';
     cell.textContent = text;
@@ -147,19 +152,14 @@ function createPanel(view, index) {
     label.scope = 'row';
     label.textContent = text;
     row.append(label);
-    return Array.from({length: 4}, () => {
-      const current = document.createElement('span');
-      const peak = document.createElement('span');
-      peak.className = 'metric-peak';
-      row.insertCell().append(current, peak);
-      return {current, peak};
-    });
+    return Array.from({length: 4}, () => row.insertCell());
   });
   const note = document.createElement('small');
-  metrics.append(command, description, table, note);
+  metrics.append(command, description, metricMode, table, note);
   panel.append(controls, canvas, metrics);
   byId('views').append(panel);
-  const state = {article:panel, canvas, select, metrics, command, description, values, note, yaw: Math.PI / 4, pitch: Math.PI / 6, drag: null};
+  const state = {article:panel, canvas, select, metrics, command, description, metricMode, values, note, yaw: Math.PI / 4, pitch: Math.PI / 6, drag: null};
+  metricMode.addEventListener('change', () => { draw(state); persist(); });
   function rotate(dx, dy) {
     state.yaw += dx / 150;
     state.pitch = Math.max(-Math.PI / 2, Math.min(Math.PI / 2, state.pitch + dy / 150));
@@ -312,21 +312,20 @@ function draw(panel) {
   panel.description.textContent = line ? result.lines[line - 1].description : '';
   panel.command.title = panel.command.textContent;
   panel.description.title = panel.description.textContent;
-  const measures = [['position', 'maxPosition'], ['velocity', 'maxVelocity'], ['acceleration', 'maxAcceleration']];
-  const format = number => {
-    const fixed = (Math.abs(number) < 0.0005 ? 0 : number).toFixed(3);
-    return fixed.length <= 7 ? fixed : number.toExponential(1).replace('e+', 'e');
-  };
-  measures.forEach(([current, maximum], row) => {
+  const peaks = panel.metricMode.value === 'peaks';
+  const measures = peaks ? ['maxPosition', 'maxVelocity', 'maxAcceleration'] :
+    ['position', 'velocity', 'acceleration'];
+  measures.forEach((measure, row) => {
     panel.values[row].forEach((cell, axis) => {
-      cell.current.textContent = format(readout[current][axis]);
-      cell.peak.textContent = format(readout[maximum][axis]);
-      cell.current.title = String(readout[current][axis]);
-      cell.peak.title = String(readout[maximum][axis]);
+      const value = readout[measure][axis];
+      const fixed = (Math.abs(value) < 0.0005 ? 0 : value).toFixed(3);
+      cell.textContent = fixed.length <= 6 ? fixed : value.toExponential(1).replace('e+', 'e');
+      cell.title = String(value);
     });
   });
   panel.note.textContent = (result.mechanics ? 'Modeled table' : 'Programmed path') +
-    ' · Current above peak magnitude since start. Acceleration is estimated over 0.1 s of program time.';
+    (peaks ? ' · Peaks since start.' : ' · |XYZ| is the vector magnitude.') +
+    ' Acceleration estimated over 0.1 s.';
   ctx.font = '15px system-ui';
   ctx.lineWidth = 0.65;
   ctx.setLineDash([]);
