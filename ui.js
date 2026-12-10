@@ -864,7 +864,8 @@ const primitiveMessage = byId('primitive-message');
 for (const [type, spec] of Object.entries(DdcsPrimitives.types)) {
   primitiveType.add(new Option(spec.label, type));
 }
-if (Object.hasOwn(DdcsPrimitives.types, restored.primitiveType)) primitiveType.value = restored.primitiveType;
+primitiveType.value = Object.hasOwn(DdcsPrimitives.types, restored.primitiveType) ?
+  restored.primitiveType : 'rectangle';
 
 function primitiveKey() {
   const type = primitiveType.value;
@@ -891,16 +892,15 @@ const primitiveHelp = {
   stepDown: 'Most the tool can move deeper per pass or ramp lap, in mm. A smaller value adds passes. The final depth stays the same.',
   feed: 'Programmed speed along the cutting path, in mm/min. Also used for a sloped move along the contour.',
   plunge: 'Programmed speed for a straight downward move in Z, in mm/min. Also used for drilling at each hole location.',
-  radius: 'Distance from the center to the curve or hole locations, in mm. In a spiral it sets the starting distance from the center.',
-  endRadius: 'Distance from the center at the end of the spiral, in mm. A larger value than Start radius makes the spiral expand.',
+  radius: 'Distance from the center to the curve or hole locations, in mm.',
+  holeMethod: 'Drill moves straight down in Z. Helical mills the hole by following a circle while dropping in Z. Both finish each hole before moving to the next.',
+  holeDiameter: 'Finished hole diameter in mm. For one helical path, it must be larger than the cutter and no more than twice its diameter.',
   angle: 'Angle of the first point, in degrees. Zero places it on the +X side of the center. Positive angles turn toward +Y.',
   sweep: 'Total angle traveled by the arc. Positive is counterclockwise, negative is clockwise. A full turn is 360 degrees.',
   tolerance: 'Maximum gap in mm between a segmented curve and its straight approximations. Smaller values make the curve smoother and add NC lines.',
   arcOutput: 'Segments uses short G1 moves. Native XY writes a G2 or G3 arc with I/J center offsets. The DDCS post profile uses segments.',
   layout: 'Choose a single hole, a row between two endpoints, evenly spaced holes around a circle, or four holes at the corners of a rectangle.',
-  count: 'Number of holes in a row or around the circle. A row includes both endpoints. More holes reduce the spacing.',
-  turns: 'Number of revolutions. Positive is counterclockwise, negative is clockwise. More turns spread the radius change over a longer path.',
-  spiralMode: 'Planar keeps Z constant for each pass. Helical changes Z gradually while following the spiral.'
+  count: 'Number of holes in a row or around the circle. A row includes both endpoints. More holes reduce the spacing.'
 };
 
 function coordinateHelp(type, layout, axis) {
@@ -936,7 +936,7 @@ function primitiveDimensions(type, inputs, fields, moves) {
   const x = n('x'), y = n('y');
   const anchor = [x, y];
   const layout = inputs.layout;
-  const isCenter = ['arc', 'circle', 'spiral'].includes(type) || (type === 'holes' && layout === 'circle');
+  const isCenter = ['arc', 'circle'].includes(type) || (type === 'holes' && (layout === 'circle' || layout === 'single'));
   const points = [{at: anchor, text: (isCenter ? diagram.dataset.center : diagram.dataset.start) +
     ' ' + diagramNumber(x) + ', ' + diagramNumber(y)}];
   const spans = [];
@@ -949,19 +949,18 @@ function primitiveDimensions(type, inputs, fields, moves) {
     const end = [n('endX'), n('endY')];
     points.push({at: end, text: diagram.dataset.end + ' ' + end.map(diagramNumber).join(', ')});
   }
-  if (isCenter) {
+  if (isCenter && !(type === 'holes' && layout === 'single')) {
     const angle = (Number.isFinite(n('angle')) ? n('angle') : 0) * Math.PI / 180;
     const polar = (r, theta) => [x + r * Math.cos(theta), y + r * Math.sin(theta)];
     const edge = polar(n('radius'), angle);
     spans.push({from: anchor, to: edge, text: label('radius') + ' ' + diagramNumber(n('radius'))});
-    if (type === 'arc' || type === 'spiral') {
-      const sweep = (type === 'arc' ? n('sweep') / 360 : n('turns')) * 2 * Math.PI;
-      const end = polar(type === 'arc' ? n('radius') : n('endRadius'), angle + sweep);
+    if (type === 'arc') {
+      const sweep = n('sweep') * Math.PI / 180;
+      const end = polar(n('radius'), angle + sweep);
       const differentEnd = Math.hypot(end[0] - edge[0], end[1] - edge[1]) > 0.00001;
       points.push({at: edge, text: label('angle') + ' ' + diagramNumber(n('angle')) + '°'});
       if (differentEnd) {
-        const annotation = type === 'arc' ? label('sweep') + ' ' + diagramNumber(n('sweep')) + '°' :
-          label('endRadius') + ' ' + diagramNumber(n('endRadius'));
+        const annotation = label('sweep') + ' ' + diagramNumber(n('sweep')) + '°';
         spans.push({from: anchor, to: end, text: annotation});
       }
     }
@@ -972,15 +971,20 @@ function primitiveDimensions(type, inputs, fields, moves) {
     const at = moves.find(move => !move.rapid)?.point.slice(0, 2);
     if (at) cutter = {at, diameter, text: label('tool') + ' ' + diagramNumber(diameter)};
   }
+  const holeOutlines = [];
   if (type === 'holes') {
-    const holes = new Map();
-    for (const move of moves) {
-      if (move.rapid) continue;
-      const at = move.point.slice(0, 2);
-      holes.set(at.join(','), {at});
+    const helical = inputs.holeMethod === 'helical';
+    const radius = helical ? n('holeDiameter') / 2 : 0;
+    const offset = helical ? radius - n('tool') / 2 : 0;
+    for (const move of moves.filter(item => item.positioning)) {
+      const at = [move.point[0] - offset, move.point[1]];
+      if (radius) holeOutlines.push({at, radius});
+      if (!points.some(point => Math.hypot(point.at[0] - at[0], point.at[1] - at[1]) < 0.00001)) points.push({at});
     }
-    for (const point of holes.values()) {
-      if (!points.some(({at}) => at[0] === point.at[0] && at[1] === point.at[1])) points.push(point);
+    if (holeOutlines.length) {
+      const {at: [cx, cy]} = holeOutlines[0];
+      spans.push({from: [cx - radius, cy], to: [cx + radius, cy], shift: [0, 14],
+        text: label('holeDiameter') + ' ' + diagramNumber(2 * radius)});
     }
   }
   const surface = n('surface'), depth = n('depth'), stepDown = n('stepDown');
@@ -989,7 +993,7 @@ function primitiveDimensions(type, inputs, fields, moves) {
     {z: surface, text: label('surface') + ' ' + diagramNumber(surface)},
     {z: surface - depth, text: diagram.dataset.floor + ' ' + diagramNumber(surface - depth)}
   ];
-  return {points, spans, levels, cutter, depth, stepDown, depthLabel: label('depth'), stepLabel: label('stepDown')};
+  return {points, spans, levels, cutter, holeOutlines, depth, stepDown, depthLabel: label('depth'), stepLabel: label('stepDown')};
 }
 
 function drawDimensionLabels(group, labels, firstRow) {
@@ -1003,8 +1007,13 @@ function drawDimensionLabels(group, labels, firstRow) {
   });
 }
 
-function drawPlanAnnotations(group, project, {points, spans, cutter}) {
+function drawPlanAnnotations(group, project, {points, spans, cutter, holeOutlines}) {
   const labels = [];
+  for (const {at, radius} of holeOutlines) {
+    const [cx, cy] = project(at);
+    const [edge] = project([at[0] + radius, at[1]]);
+    svgNode(group, 'circle', {cx, cy, r: Math.abs(edge - cx), class: 'diagram-cutter'});
+  }
   if (cutter) {
     const [cx, cy] = project(cutter.at);
     const [edge] = project([cutter.at[0] + cutter.diameter / 2, cutter.at[1]]);
@@ -1064,6 +1073,11 @@ function drawPrimitiveView(view, axes, moves, dimensions) {
   const plan = axes[1] === 1;
   const bounds = plan ? [...dimensions.points.map(({at}) => at),
     ...dimensions.spans.flatMap(({from, to}) => [from, to])] : [];
+  if (plan) {
+    for (const {at: [x, y], radius} of dimensions.holeOutlines) {
+      bounds.push([x - radius, y - radius], [x + radius, y + radius]);
+    }
+  }
   if (plan && dimensions.cutter) {
     const {at: [x, y], diameter} = dimensions.cutter;
     const radius = diameter / 2;
@@ -1121,7 +1135,8 @@ function schedulePrimitiveDiagram() {
       // Discard the assumed approach from the simulator origin to the first XY point.
       const firstXY = samples.findIndex(({line}) => /^G0 X/.test(sourceLines[line - 1] || ''));
       const moves = samples.slice(Math.max(firstXY, 0)).map(({command, line}) =>
-        ({point: command, rapid: /^G0 /.test(sourceLines[line - 1] || '')}));
+        ({point: command, rapid: /^G0 /.test(sourceLines[line - 1] || ''),
+          positioning: /^G0 X/.test(sourceLines[line - 1] || '')}));
       const dimensions = primitiveDimensions(type, inputs, spec.fields, moves);
       drawPrimitiveView(diagramViews[0], [0, 1], moves, dimensions);
       drawPrimitiveView(diagramViews[1], [0, 2], moves, dimensions);
@@ -1145,7 +1160,8 @@ function updatePrimitiveFields() {
     if (id === 'retractBetween') control.disabled = !eligible;
     const field = control.closest('.primitive-field');
     if (id === 'x' || id === 'y') field.querySelector('.info > span').textContent = coordinateHelp(type, values.layout, id);
-    field.hidden = (id === 'stepOver' && eligible) || (id === 'width' && values.mode !== 'perimeter') ||
+    const drilling = type === 'holes' && values.holeMethod !== 'helical';
+    field.hidden = (drilling && ['tool', 'holeDiameter', 'tolerance', 'feed'].includes(id)) || (id === 'stepOver' && eligible) || (id === 'width' && values.mode !== 'perimeter') ||
       (type === 'holes' && Object.hasOwn(layoutFields, id) && !layoutFields[id].includes(values.layout)) ||
       (id === 'arcOutput' && byId('command-set').value === 'ddcs');
   }

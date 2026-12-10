@@ -25,16 +25,13 @@
     circle: {label: 'Circle', fields: [...xy, curve[0], curve[3], ...fill, ...cut]},
     arc: {label: 'Arc', fields: [...xy, ...curve, field('arcOutput', 'Arc output', 'segments', ['segments', 'native XY']), ...cut]},
     line: {label: 'Line', fields: [...xy, field('endX', 'End X', '20'), field('endY', 'End Y', '0'), ...cut]},
-    holes: {label: 'Hole locations', fields: [
+    holes: {label: 'Holes', fields: [
+      field('holeMethod', 'Method', 'drill', ['drill', 'helical']),
       field('layout', 'Layout', 'single', ['single', 'row', 'circle', 'corners']), ...xy,
       field('count', 'Hole count', '4'), field('endX', 'Last hole X (row)', '20'),
       field('endY', 'Last hole Y (row)', '0'), curve[0], curve[1],
-      field('w', 'Rectangle width', '30'), field('h', 'Rectangle height', '20'), ...cut
-    ]},
-    spiral: {label: 'Spiral or helix', fields: [
-      ...xy, field('radius', 'Start radius', '5'), field('endRadius', 'End radius', '10'),
-      curve[1], field('turns', 'Signed turns', '3'), curve[3],
-      field('spiralMode', 'Path', 'planar', ['planar', 'helical']), ...cut
+      field('w', 'Rectangle width', '30'), field('h', 'Rectangle height', '20'),
+      field('holeDiameter', 'Hole diameter', '6'), field('tool', 'Tool diameter', '4'), curve[3], ...cut
     ]}
   };
 
@@ -67,7 +64,9 @@
     }
     const surface = number('surface'), clearance = number('clearance');
     const depth = number('depth', true), stepDown = number('stepDown', true);
-    const feed = number('feed', true), plunge = number('plunge', true);
+    const drilling = type === 'holes' && input.holeMethod !== 'helical';
+    const feed = drilling ? 0 : number('feed', true);
+    const plunge = number('plunge', true);
     if (clearance <= surface) throw new Error('Clearance Z must be above the surface.');
     const x = number('x'), y = number('y');
     const passes = Math.ceil(depth / stepDown);
@@ -76,7 +75,7 @@
       throw new Error('Continuous descent requires a perimeter cut one tool diameter wide.');
     }
     const detail = type === 'circle' || type === 'rectangle' ? input.mode || 'perimeter' :
-      type === 'holes' ? input.layout || 'single' : type === 'spiral' ? input.spiralMode || 'planar' : '';
+      type === 'holes' ? (input.layout || 'single') + ', ' + (input.holeMethod || 'drill') : '';
     const lines = [comment + (detail ? ' (' + detail + ')' : '') + (rampContour ? ' · continuous contour ramp' : '') + ' · absolute XY, mm'];
     function limit(count) {
       if (!Number.isFinite(count) || count > 10000) throw new Error('Too many moves. Increase the step or chord tolerance.');
@@ -91,32 +90,25 @@
       return [x + radius * Math.cos(angle), y + radius * Math.sin(angle)];
     }
     const rad = degrees => degrees * Math.PI / 180;
-    function curved(startRadius, endRadius, start, sweep) {
-      const radius = Math.max(startRadius, endRadius);
+    function curved(radius, start, sweep) {
       const tolerance = number('tolerance', true);
-      // Bound the deviation using the maximum second derivative along the polar curve.
-      const curvatureBound = radius * sweep * sweep + 2 * Math.abs(endRadius - startRadius) * Math.abs(sweep);
+      // Bound the deviation using the maximum second derivative of the arc.
       const count = Math.max(1, Math.ceil(Math.abs(sweep) / (Math.PI / 8)),
-        Math.ceil(Math.sqrt(curvatureBound / (8 * tolerance))));
+        Math.ceil(Math.abs(sweep) * Math.sqrt(radius / (8 * tolerance))));
       limit(count);
-      return Array.from({length: count + 1}, (_, i) =>
-        polar(startRadius + (endRadius - startRadius) * i / count, start + sweep * i / count));
+      return Array.from({length: count + 1}, (_, i) => polar(radius, start + sweep * i / count));
     }
-    function path(points, z, from = z, arc = null) {
+    function path(points, z, arc) {
       const [[firstX, firstY], ...rest] = points;
       block('G0', {Z: clearance});
       block('G0', {X: firstX, Y: firstY});
-      block('G1', {Z: from, F: plunge});
+      block('G1', {Z: z, F: plunge});
       if (arc) {
         const [X, Y] = rest[0];
         block(arc, {X, Y, I: x - firstX, J: y - firstY, F: feed});
+      } else {
+        rest.forEach(([X, Y]) => block('G1', {X, Y, F: feed}));
       }
-      rest.forEach(([X, Y], index) => {
-        if (arc) return;
-        const words = {X, Y};
-        if (from !== z) words.Z = from + (z - from) * (index + 1) / rest.length;
-        block('G1', {...words, F: feed});
-      });
       block('G0', {Z: clearance});
     }
     function rectangle(left, bottom, right, top) {
@@ -159,7 +151,7 @@
       let points = 0;
       return Array.from({length: count + 1}, (_, i) => {
         const r = count ? outer - (outer - inner) * i / count : outer;
-        const ring = r > 0 ? curved(r, r, 0, 2 * Math.PI) : [[x, y]];
+        const ring = r > 0 ? curved(r, 0, 2 * Math.PI) : [[x, y]];
         points += ring.length;
         limit(points);
         return ring;
@@ -179,31 +171,7 @@
       return Array.from({length: count}, (_, i) => [x + (endX - x) * i / (count - 1), y + (endY - y) * i / (count - 1)]);
     }
 
-    let paths;
-    let arc;
-    if (type === 'rectangle' || type === 'circle') paths = fillPaths();
-    if (type === 'holes') paths = holePoints().map(point => [point]);
-    if (type === 'line') paths = [[[x, y], [number('endX'), number('endY')]]];
-    if (type === 'arc') {
-      const radius = number('radius', true), sweep = number('sweep');
-      if (!sweep || Math.abs(sweep) > 360) throw new Error('Arc sweep must be nonzero and at most 360°.');
-      const angle = rad(number('angle'));
-      if (input.arcOutput === 'native XY') {
-        arc = sweep > 0 ? 'G3' : 'G2';
-        lines.push('G17');
-        paths = [[polar(radius, angle), polar(radius, angle + rad(sweep))]];
-      } else {
-        paths = [curved(radius, radius, angle, rad(sweep))];
-      }
-    }
-    const helical = type === 'spiral' && input.spiralMode === 'helical';
-    if (type === 'spiral') {
-      const turns = number('turns');
-      if (!turns) throw new Error('Enter a nonzero number of turns.');
-      paths = [curved(number('radius', true), number('endRadius', true), rad(number('angle')), 2 * Math.PI * turns)];
-    }
-    if (rampContour) {
-      const [contour] = paths;
+    function descendContour(contour, alreadyRetracted = false) {
       const [[X, Y], ...rest] = contour;
       limit((passes + 1) * rest.length + lines.length + 4);
       const distances = [0];
@@ -212,7 +180,7 @@
         distances.push(distances[index] + Math.hypot(px - prevX, py - prevY));
       });
       const length = distances.at(-1);
-      block('G0', {Z: clearance});
+      if (!alreadyRetracted) block('G0', {Z: clearance});
       block('G0', {X, Y});
       block('G1', {Z: surface, F: plunge});
       for (let pass = 1; pass <= passes; pass++) {
@@ -224,13 +192,59 @@
       // The final descent reaches full depth only at the start point.
       rest.forEach(([X, Y]) => block('G1', {X, Y, F: feed}));
       block('G0', {Z: clearance});
+    }
+    if (type === 'holes') {
+      const holes = holePoints();
+      if (drilling) {
+        limit(holes.length * (2 * passes + 1) + lines.length + 1);
+        block('G0', {Z: clearance});
+        for (const [X, Y] of holes) {
+          block('G0', {X, Y});
+          for (let pass = 1; pass <= passes; pass++) {
+            block('G1', {Z: surface - Math.min(pass * stepDown, depth), F: plunge});
+            block('G0', {Z: clearance});
+          }
+        }
+      } else {
+        const tool = number('tool', true), diameter = number('holeDiameter', true);
+        if (diameter <= tool || diameter > 2 * tool) {
+          throw new Error('Hole diameter must be greater than the tool diameter and no more than twice it for a single helical path.');
+        }
+        const radius = (diameter - tool) / 2;
+        const ring = curved(radius, 0, 2 * Math.PI);
+        limit(holes.length * ((passes + 1) * (ring.length - 1) + 3) + lines.length + 1);
+        block('G0', {Z: clearance});
+        for (const [cx, cy] of holes) {
+          descendContour(ring.map(([px, py]) => [cx + px - x, cy + py - y]), true);
+        }
+      }
+      return lines.join('\n');
+    }
+
+    let paths;
+    let arc;
+    if (type === 'rectangle' || type === 'circle') paths = fillPaths();
+    if (type === 'line') paths = [[[x, y], [number('endX'), number('endY')]]];
+    if (type === 'arc') {
+      const radius = number('radius', true), sweep = number('sweep');
+      if (!sweep || Math.abs(sweep) > 360) throw new Error('Arc sweep must be nonzero and at most 360°.');
+      const angle = rad(number('angle'));
+      if (input.arcOutput === 'native XY') {
+        arc = sweep > 0 ? 'G3' : 'G2';
+        lines.push('G17');
+        paths = [[polar(radius, angle), polar(radius, angle + rad(sweep))]];
+      } else {
+        paths = [curved(radius, angle, rad(sweep))];
+      }
+    }
+    if (rampContour) {
+      descendContour(paths[0]);
       return lines.join('\n');
     }
     limit(passes * paths.reduce((total, points) => total + points.length + 3, 0) + 1);
     for (let pass = 1; pass <= passes; pass++) {
       const z = surface - Math.min(pass * stepDown, depth);
-      const from = helical ? surface - Math.min((pass - 1) * stepDown, depth) : z;
-      for (const points of paths) path(points, z, from, arc);
+      for (const points of paths) path(points, z, arc);
     }
     return lines.join('\n');
   }
