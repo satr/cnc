@@ -10,10 +10,52 @@
     G0: 'Rapid move', G1: 'Feed move', M30: 'End program'
   };
 
+  const ddcsCommands = new Set('G0 G1 G4 G21 G54 G90 M3 M5 M30'.split(' '));
+  const otherCommands = new Set((
+    'G2 G3 G7 G8 G10 G15 G16 G17 G18 G19 G20 G28 G30 G31 G32 G33 G40 G41 G42 G43 G49 ' +
+    'G52 G53 G55 G56 G57 G58 G59 G61 G64 G68 G69 G73 G74 G76 G80 G81 G82 G83 G84 G91 G92 ' +
+    'G94 G95 G96 G97 G98 G99 G128 M0 M1 M2 M4 M6 M7 M8 M9 M10 M11 M19 M29 M47 M98 M99 ' +
+    'M105 M106 M107 M108'
+  ).split(' '));
+
+  function uncomment(raw) {
+    let depth = 0;
+    let text = '';
+    for (const character of raw) {
+      if (character === ';' && depth === 0) break;
+      if (character === '(') {
+        if (depth === 0) text += ' ';
+        depth++;
+      } else if (character === ')' && depth > 0) {
+        depth--;
+      } else if (depth === 0) {
+        text += character;
+      }
+    }
+    return {text: text.trim().toUpperCase(), unclosed: depth > 0};
+  }
+
+  function validateCommands(source, ddcsOnly = false) {
+    const addresses = ddcsOnly ? 'NXYZFSP' : 'NXYZFSPAIJKRUVWQHDT';
+    for (const [index, raw] of source.split(/\r?\n/).entries()) {
+      const {text, unclosed} = uncomment(raw);
+      const location = ' at line ' + (index + 1) + '.';
+      if (unclosed) throw new Error('Unclosed comment' + location);
+      if (text === '%') continue;
+      const words = text.matchAll(/([A-Z])([+-]?(?:\d+(?:\.\d*)?|\.\d+))|[^\s]+?/g);
+      for (const [word, address, value] of words) {
+        const code = address + Number(value);
+        const known = address === 'G' || address === 'M' ?
+          ddcsCommands.has(code) || (!ddcsOnly && otherCommands.has(code)) :
+          Boolean(address && addresses.includes(address));
+        if (!known) throw new Error('Word ' + (address ? word : text) + ' is outside the selected command set' + location);
+      }
+    }
+  }
+
   function programLines(source) {
     return source.split(/\r?\n/).map((raw, index) => {
-      const text = raw.replace(/\([^()]*\)/g, ' ').split(';', 1)[0]
-        .trim().replace(/^N\d+(?=\s|[GM]|$)\s*/i, '').toUpperCase();
+      const text = uncomment(raw).text.replace(/^N\d+(?=\s|[GM]|$)\s*/, '');
       const code = text.split(/\s+/, 1)[0];
       const description = Object.hasOwn(operations, code) ? operations[code] :
         text ? 'Unsupported block' : raw.trim() ? 'Comment' : '';
@@ -97,6 +139,6 @@
     return {samples, reversals, maximumError, endpointError: table.map((value, i) => value - samples.at(-1).command[i])};
   }
 
-  if (typeof module !== 'undefined') module.exports = {simulate, programLines};
-  else globalThis.DdcsModel = {simulate, programLines};
+  if (typeof module !== 'undefined') module.exports = {simulate, programLines, validateCommands};
+  else globalThis.DdcsModel = {simulate, programLines, validateCommands};
 }());

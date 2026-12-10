@@ -39,9 +39,21 @@ input[inputmode=decimal] { width: 5.2rem; }
 .info summary { display: inline-block; list-style: none; color: #b6d9fc; padding: 0 .15rem; cursor: help; }
 .info summary::-webkit-details-marker { display: none; }
 .info summary:focus-visible { outline: 1px solid #b6d9fc; border-radius: .2rem; }
-.info[open] { z-index: 2; }
-.info > span { position: absolute; top: 100%; left: 0; width: min(17rem, 55vw); padding: .6rem; border: 1px solid #627d96; border-radius: .4rem; background: #101923; color: #e7eef5; box-shadow: 0 .3rem .9rem #0008; }
-th:last-child .info > span, .tool-pose .info > span { left: auto; right: 0; }
+.info > span {
+  display:block;
+  max-width:min(17rem, 55vw);
+  box-sizing:border-box;
+  overflow-wrap:anywhere;
+  padding:.45rem;
+  border:1px solid #627d96;
+  border-radius:.4rem;
+  background:#101923;
+  color:#e7eef5;
+}
+th .info[open] { display:block; }
+.command-sets { margin-top:.5rem; }
+.command-sets label { display:block; }
+.command-sets p { margin:.25rem 0; font-size:.9em; }
 .control-card {
   min-width: 0;
   background: #192634;
@@ -90,10 +102,6 @@ th:last-child .info > span, .tool-pose .info > span { left: auto; right: 0; }
   th:last-child { width: 26%; }
   td input[inputmode=decimal], td select { width: 100%; }
   .info summary { display: inline-flex; min-width: 32px; min-height: 32px; align-items: center; justify-content: center; }
-  .info > span, th:last-child .info > span, .tool-pose .info > span {
-    position: fixed; top: auto; left: .65rem; right: .65rem;
-    bottom: max(.65rem, env(safe-area-inset-bottom)); width: auto;
-  }
   .reversal-heading { flex-wrap: wrap; }
   pre { max-width: 100%; white-space: pre-wrap; overflow-wrap: anywhere; }
 }

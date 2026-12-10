@@ -77,6 +77,12 @@
           <input id="file" type="file" accept=".nc,.txt,.gcode" hidden aria-label="Open local NC file">
           <output id="file-status" aria-live="polite"></output>
         </div>
+        <details class="command-sets">
+          <summary>Command sets · <span id="command-set-name">All commands</span></summary>
+          <label><input id="all-commands" type="checkbox" checked disabled> All commands</label>
+          <label><input id="ddcs-commands" type="checkbox"> DDCS V4.1 Fusion 360 post-processor</label>
+          <p>Checks which commands can be saved. Playback supports only the simulator’s linear-motion subset.</p>
+        </details>
         <div class="editor-options">
           <label><input id="line-numbers" type="checkbox" checked> Line numbers</label>
           <label><input id="line-descriptions" type="checkbox" checked> Operations</label>

@@ -27,7 +27,7 @@ const compactViewNames = {front:'Front', top:'Top', right:'Right', orbit:'3D'};
 const viewModes = Object.keys(viewNames);
 const axisColors = ['#fa988b', '#a8d690', '#8bc6ff'];
 const toolRotationIds = ['tool-rotation-x', 'tool-rotation-y', 'tool-rotation-z'];
-const fields = ['line-numbers', 'line-descriptions', 'rapid', 'speed', 'mechanics', 'grid-x', 'grid-y', 'grid-z', 'axis-arrows', 'tool',
+const fields = ['line-numbers', 'line-descriptions', 'ddcs-commands', 'rapid', 'speed', 'mechanics', 'grid-x', 'grid-y', 'grid-z', 'axis-arrows', 'tool',
   'grid-step', 'tool-direction', ...toolRotationIds];
 let storage;
 try { storage = globalThis.localStorage; } catch { /* Local storage may be disabled. */ }
@@ -189,20 +189,8 @@ function rebuild(panel) {
     tip[axis] = Math.max(grid.step * 2, worldHigh[axis]);
     return [project(worldOrigin), project(tip)];
   }) : [];
-  const toolEnvelope = [];
-  if (byId('tool').checked) {
-    const extents = [0,1,2].map(axis => {
-      const offsets = toolShape.map(point => point[axis]);
-      return [worldLow[axis] + Math.min(0, ...offsets), worldHigh[axis] + Math.max(0, ...offsets)];
-    });
-    for (const x of extents[0]) {
-      for (const y of extents[1]) {
-        for (const z of extents[2]) toolEnvelope.push(project([x, y, z]));
-      }
-    }
-  }
   const low = [Infinity, Infinity], high = [-Infinity, -Infinity];
-  for (const path of [...projected, ...gridLines.flat(), ...arrows, toolEnvelope]) {
+  for (const path of [...projected, ...gridLines.flat(), ...arrows]) {
     for (const point of path) {
       point.forEach((value, i) => {
         low[i] = Math.min(low[i], value);
@@ -211,7 +199,7 @@ function rebuild(panel) {
     }
   }
   const middle = low.map((value, i) => (value + high[i]) / 2);
-  const scale = Math.min(505 / Math.max(high[0]-low[0], 0.001), 290 / Math.max(high[1]-low[1], 0.001));
+  const scale = Math.min(505 / Math.max(high[0]-low[0], 0.001), 260 / Math.max(high[1]-low[1], 0.001));
   const transform = point => [300 + (point[0] - middle[0]) * scale, 188 - (point[1] - middle[1]) * scale];
   panel.fit = point => transform(project(point));
   panel.grids = gridLines.map(plane => {
@@ -251,8 +239,10 @@ function drawTool(ctx, panel, point) {
   const tip = panel.fit(point);
   const projectedRim = toolShape.map(vertex => panel.fit(vertex.map((offset, axis) => point[axis] + offset)));
   const radius = Math.max(...projectedRim.map(([x, y]) => Math.hypot(x - tip[0], y - tip[1])));
-  // Keep the tool marker legible when the scene scales down or the cone is viewed end-on.
-  const scale = radius > 0 ? Math.max(1, 21 / radius) : 1;
+  // Use a fixed display radius in every projection while keeping the tip on the path.
+  const displayWidth = panel.canvas.clientWidth || panel.canvas.width;
+  const markerRadius = 13 * panel.canvas.width / displayWidth;
+  const scale = radius > 0 ? markerRadius / radius : 1;
   const rim = projectedRim.map(([x, y]) => [tip[0] + (x - tip[0]) * scale, tip[1] + (y - tip[1]) * scale]);
   const center = rim.reduce(([x, y], vertex) => [x + vertex[0] / rim.length, y + vertex[1] / rim.length], [0, 0]);
   const dx = center[0] - tip[0], dy = center[1] - tip[1];
@@ -506,6 +496,12 @@ compact.addEventListener('change', () => {
   seek(currentTime);
   persist();
 });
+const viewportResize = new ResizeObserver(entries => {
+  for (const {target, contentRect} of entries) {
+    if (contentRect.width > 0) draw(panels.find(panel => panel.canvas === target));
+  }
+});
+for (const panel of panels) viewportResize.observe(panel.canvas);
 window.addEventListener('pagehide', persist);
 for (const anchor of document.querySelectorAll('[data-help]')) {
   const detail = document.createElement('details');
@@ -563,10 +559,26 @@ function downloadText(text, name, type) {
   link.click();
   setTimeout(() => URL.revokeObjectURL(url), 1000);
 }
+function updateCommandSet() {
+  const ddcsOnly = byId('ddcs-commands').checked;
+  byId('all-commands').checked = !ddcsOnly;
+  byId('command-set-name').textContent = ddcsOnly ? 'DDCS V4.1' : 'All commands';
+}
+
+byId('ddcs-commands').addEventListener('change', updateCommandSet);
+
 async function saveFile(asNew) {
   const content = byId('program').value;
   const suggestedName = fileName || 'program.nc';
   try {
+    try {
+      DdcsModel.validateCommands(content, byId('ddcs-commands').checked);
+    } catch (error) {
+      byId('program-error').textContent = error.message;
+      byId('program-error').hidden = false;
+      return;
+    }
+    byId('program-error').hidden = true;
     let target = fileHandle;
     if (asNew) {
       if (typeof window.showSaveFilePicker !== 'function') {
@@ -604,5 +616,6 @@ byId('export').addEventListener('click', () => {
   downloadText(rows.join('\n') + '\n', 'ddcs-simulation.csv', 'text/csv');
 });
 restore();
+updateCommandSet();
 updateMechanics();
 run(undefined, restored.time);
