@@ -882,7 +882,10 @@ const primitiveHelp = {
   endX: 'Absolute X coordinate of the end of the line or the last hole in a row, in mm. Together with the start, it sets the direction and length.',
   endY: 'Absolute Y coordinate of the end of the line or the last hole in a row, in mm. Together with the start, it sets the direction and length.',
   mode: 'Perimeter follows the outline, pocket clears inside it, and facing sweeps the surface and extends over the edge.',
-  tool: 'Cutter diameter in mm. It determines the tool-center offsets for wider cuts, pockets and facing. It also limits the stepover.',
+  tool: 'Cutter diameter in mm. It determines the tool-center offsets for wider perimeters and pockets. It also limits the stepover.',
+  overrunAlong: 'Extra distance the tool center travels beyond each end of a facing pass, in mm.',
+  overrunAcross: 'Extra distance the tool center travels past both outer edges, measured across the facing passes.',
+  facingAngle: 'Direction of parallel facing passes. At 0° they run along X. Positive angles turn toward +Y.',
   width: 'Total width of the band cut along the outline, in mm. It must be at least the tool diameter. A wider band needs multiple paths.',
   stepOver: 'Maximum sideways spacing between neighboring cuts, in mm. Smaller spacing adds more paths. It must be no greater than the tool diameter.',
   retractBetween: 'Keep checked for flat depth passes with a return to Clearance Z. Turn off to descend along the contour without lifting. Available for a perimeter exactly one tool diameter wide.',
@@ -902,6 +905,15 @@ const primitiveHelp = {
   layout: 'Choose a single hole, a row between two endpoints, evenly spaced holes around a circle, or four holes at the corners of a rectangle.',
   count: 'Number of holes in a row or around the circle. A row includes both endpoints. More holes reduce the spacing.'
 };
+
+function coordinateLabel(type, layout, axis) {
+  const name = {
+    rectangle: diagram.dataset.corner, line: diagram.dataset.start,
+    holes: {single: diagram.dataset.holeCenter, row: diagram.dataset.firstHole,
+      circle: diagram.dataset.patternCenter, corners: diagram.dataset.cornerHole}[layout]
+  }[type] || diagram.dataset.center;
+  return name + ' ' + axis.toUpperCase();
+}
 
 function coordinateHelp(type, layout, axis) {
   const anchor = {
@@ -1080,7 +1092,7 @@ function drawElevationAnnotations(group, project, {levels, depth, stepDown, dept
     const labelY = Math.max(y - 4, previousY + 13);
     previousY = labelY;
     levelRows.push(labelY);
-    svgNode(group, 'path', {class: 'diagram-level', d: `M14 ${y} H226 L236 ${labelY - 4}`});
+    svgNode(group, 'path', {class: z === levels[1].z ? 'diagram-surface' : 'diagram-level', d: `M14 ${y} H226 L236 ${labelY - 4}`});
     svgNode(group, 'text', {x: 240, y: labelY, class: 'diagram-annotation'}, text);
   }
   const surface = levels[1].z, bottom = levels[2].z;
@@ -1138,9 +1150,9 @@ function drawPrimitiveView(view, axes, moves, dimensions) {
   const project = ([x, y]) => [(plan ? 164 : 130) + (x - (low[0] + high[0]) / 2) * scale,
     (plan ? 110 : 104) - (y - (low[1] + high[1]) / 2) * scale];
   const roundedPoint = point => project(point).map(value => value.toFixed(2)).join(' ');
-  const paths = {rapid: [], cut: []};
-  moves.forEach(({rapid}, i) => {
-    if (i) paths[rapid ? 'rapid' : 'cut'].push('M' + roundedPoint(points[i - 1]) + 'L' + roundedPoint(points[i]));
+  const paths = {rapid: [], plunge: [], cut: []};
+  moves.forEach(({rapid, plunge}, i) => {
+    if (i) paths[rapid ? 'rapid' : plunge ? 'plunge' : 'cut'].push('M' + roundedPoint(points[i - 1]) + 'L' + roundedPoint(points[i]));
   });
   group.replaceChildren();
   if (plan && dimensions.nominalCircle) {
@@ -1192,7 +1204,8 @@ function schedulePrimitiveDiagram() {
       const firstXY = samples.findIndex(({line}) => /^G0 X/.test(sourceLines[line - 1] || ''));
       const moves = samples.slice(Math.max(firstXY, 0)).map(({command, line}) =>
         ({point: command, rapid: /^G0 /.test(sourceLines[line - 1] || ''),
-          positioning: /^G0 X/.test(sourceLines[line - 1] || '')}));
+          positioning: /^G0 X/.test(sourceLines[line - 1] || ''),
+          plunge: /^G1 Z/.test(sourceLines[line - 1] || '')}));
       const dimensions = primitiveDimensions(type, inputs, spec.fields, moves);
       drawPrimitiveView(diagramViews[0], [0, 1], moves, dimensions);
       drawPrimitiveView(diagramViews[1], [0, 2], moves, dimensions);
@@ -1200,14 +1213,6 @@ function schedulePrimitiveDiagram() {
       for (const view of diagramViews) view.removeAttribute('hidden');
     } catch (error) {
       for (const view of diagramViews) view.setAttribute('hidden', '');
-      if (type === 'rectangle') {
-        const [x, y, width, height] = ['x', 'y', 'w', 'h'].map(id => DdcsSettings.decimal(inputs[id]));
-        if ([x, y, width, height, x + width, y + height].every(Number.isFinite) && width > 0 && height > 0) {
-          const dimensions = primitiveDimensions(type, inputs, spec.fields, []);
-          drawPrimitiveView(diagramViews[0], [0, 1], [{point: [x, y, 0]}], dimensions);
-          diagramViews[0].removeAttribute('hidden');
-        }
-      }
       message.textContent = error.message;
     }
   });
@@ -1223,9 +1228,15 @@ function updatePrimitiveFields() {
     const eligible = DdcsPrimitives.canRampContour(type, values);
     if (id === 'retractBetween') control.disabled = !eligible;
     const field = control.closest('.primitive-field');
-    if (id === 'x' || id === 'y') field.querySelector('.info > span').textContent = coordinateHelp(type, values.layout, id);
+    if (id === 'x' || id === 'y') {
+      const label = coordinateLabel(type, values.layout, id);
+      field.querySelector('.primitive-label').textContent = label;
+      field.querySelector('.info summary').setAttribute('aria-label', 'About ' + label);
+      field.querySelector('.info > span').textContent = coordinateHelp(type, values.layout, id);
+    }
     const drilling = type === 'holes' && values.holeMethod !== 'helical';
-    field.hidden = (drilling && ['tool', 'holeDiameter', 'tolerance', 'feed'].includes(id)) || (id === 'stepOver' && eligible) || (id === 'width' && values.mode !== 'perimeter') ||
+    const facingOnly = ['overrunAlong', 'overrunAcross', 'facingAngle'].includes(id);
+    field.hidden = (facingOnly && values.mode !== 'facing') || (id === 'tolerance' && values.mode === 'facing') || (drilling && ['tool', 'holeDiameter', 'tolerance', 'feed'].includes(id)) || (id === 'stepOver' && eligible) || (id === 'width' && values.mode !== 'perimeter') ||
       (type === 'holes' && Object.hasOwn(layoutFields, id) && !layoutFields[id].includes(values.layout)) ||
       (id === 'arcOutput' && byId('command-set').value === 'ddcs');
   }
@@ -1249,7 +1260,10 @@ function renderPrimitive() {
       wrapper.className = 'primitive-check';
       wrapper.append(control, label);
     } else {
-      wrapper.append(label, control);
+      const caption = document.createElement('span');
+      caption.className = 'primitive-label';
+      caption.textContent = label;
+      wrapper.append(caption, control);
       if (!template && !options) control.inputMode = 'decimal';
     }
     control.dataset.primitive = id;

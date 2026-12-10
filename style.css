@@ -215,3 +215,7 @@ path.diagram-cut { stroke: #8bc6ff; }
 
 .diagram-outline { fill: none; stroke: #b7c9db; stroke-width: 1; stroke-dasharray: 4 3; }
 .diagram-step-guide { fill: none; stroke: #b7c9db; stroke-width: 1; stroke-dasharray: 2 3; }
+.diagram-surface { fill: none; stroke: #a8d690; stroke-width: 1; }
+.diagram-plunge { color: #cbb5f7; }
+path.diagram-plunge { fill: none; stroke: #cbb5f7; stroke-width: 1.35; }
+.primitive-diagram-key { flex-wrap: wrap; }

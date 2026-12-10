@@ -12,7 +12,10 @@
     field('mode', 'Operation', 'perimeter', ['perimeter', 'pocket', 'facing']),
     field('tool', 'Tool diameter', '3'), field('width', 'Perimeter cut width', '3'),
     field('stepOver', 'Maximum stepover', '1'),
-    field('retractBetween', 'Retract between passes', true)
+    field('retractBetween', 'Retract between passes', true),
+    field('overrunAlong', 'Along-pass overrun (mm)', '1.5'),
+    field('overrunAcross', 'Across-pass overrun (mm)', '0'),
+    field('facingAngle', 'Pass direction (°)', '0')
   ];
   const curve = [
     field('radius', 'Radius', '10'), field('angle', 'Start angle (°)', '0'),
@@ -114,6 +117,53 @@
     function rectangle(left, bottom, right, top) {
       return [[left, bottom], [right, bottom], [right, top], [left, top], [left, bottom]];
     }
+    function facingPath(step) {
+      const along = number('overrunAlong'), across = number('overrunAcross');
+      if (along < 0 || across < 0) throw new Error('Facing overruns must be nonnegative.');
+      const angle = rad(number('facingAngle') % 360);
+      const c = Math.cos(angle), s = Math.sin(angle);
+      const toWorld = (u, v) => [x + u * c - v * s, y + u * s + v * c];
+      let low, high, limits;
+      if (type === 'circle') {
+        const radius = number('radius', true);
+        low = -radius;
+        high = radius;
+        limits = v => {
+          const chordOffset = Math.min(radius, Math.max(0, Math.abs(v) - across));
+          const half = Math.sqrt(Math.max(0, radius ** 2 - chordOffset ** 2));
+          return [-half, half];
+        };
+      } else {
+        const vertices = rectangle(0, 0, number('w', true), number('h', true))
+          .slice(0, 4).map(([X, Y]) => [X * c + Y * s, -X * s + Y * c]);
+        low = Math.min(...vertices.map(([, v]) => v));
+        high = Math.max(...vertices.map(([, v]) => v));
+        limits = v => {
+          const bottom = Math.max(low, Math.min(high, v - across));
+          const top = Math.max(low, Math.min(high, v + across));
+          const candidates = [];
+          vertices.forEach(([u0, v0], i) => {
+            const [u1, v1] = vertices[(i + 1) % vertices.length];
+            if (v0 >= bottom && v0 <= top) candidates.push(u0);
+            for (const edge of [bottom, top]) {
+              if (v0 !== v1 && edge >= Math.min(v0, v1) && edge <= Math.max(v0, v1)) {
+                candidates.push(u0 + (u1 - u0) * (edge - v0) / (v1 - v0));
+              }
+            }
+          });
+          return [Math.min(...candidates), Math.max(...candidates)];
+        };
+      }
+      const count = Math.ceil((high - low + 2 * across) / step);
+      limit(2 * (count + 1));
+      return Array.from({length: count + 1}, (_, i) => {
+        const v = low - across + (high - low + 2 * across) * i / count;
+        const [left, right] = limits(v);
+        const row = [toWorld(left - along, v), toWorld(right + along, v)];
+        return i % 2 ? row.reverse() : row;
+      }).flat();
+    }
+
     function fillPaths() {
       const mode = input.mode || 'perimeter';
       const tool = number('tool', true);
@@ -122,16 +172,9 @@
       const step = singlePass ? tool : number('stepOver', true);
       if (step > tool) throw new Error('Stepover must not exceed the tool diameter.');
       if (band < tool) throw new Error('Perimeter cut width must be at least the tool diameter.');
+      if (mode === 'facing') return [facingPath(step)];
       if (type === 'rectangle') {
         const w = number('w', true), h = number('h', true);
-        if (mode === 'facing') {
-          const count = Math.ceil(h / step);
-          limit(count);
-          return [Array.from({length: count + 1}, (_, i) => {
-            const ends = [[x - tool / 2, y + h * i / count], [x + w + tool / 2, y + h * i / count]];
-            return i % 2 ? ends.reverse() : ends;
-          }).flat()];
-        }
         const outer = mode === 'pocket' ? tool / 2 : (tool - band) / 2;
         const inner = mode === 'pocket' ? Math.min(w, h) / 2 : (band - tool) / 2;
         if (inner < outer || inner > Math.min(w, h) / 2) throw new Error('Tool or cut width does not fit the rectangle.');
@@ -143,7 +186,7 @@
         });
       }
       const radius = number('radius', true);
-      const outer = radius + (mode === 'facing' ? tool / 2 : mode === 'pocket' ? -tool / 2 : (band - tool) / 2);
+      const outer = radius + (mode === 'pocket' ? -tool / 2 : (band - tool) / 2);
       const inner = mode === 'perimeter' ? radius - (band - tool) / 2 : 0;
       if (outer < 0 || inner < 0) throw new Error('Tool or cut width does not fit the circle.');
       const count = Math.ceil((outer - inner) / step);
