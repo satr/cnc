@@ -959,6 +959,24 @@ function primitiveDimensions(type, inputs, fields, moves) {
     spans.push({from: anchor, to: [right, y], shift: [0, 20], text: label('w') + ' ' + diagramNumber(n('w'))});
     spans.push({from: [right, y], to: [right, top], shift: [12, 0], side: 'right', text: diagram.dataset.height + ' ' + diagramNumber(n('h'))});
   }
+  if (inputs.mode === 'facing') {
+    const angle = n('facingAngle') * Math.PI / 180;
+    const c = Math.cos(angle), s = Math.sin(angle);
+    const center = type === 'circle' ? anchor : [x + n('w') / 2, y + n('h') / 2];
+    const radius = n('radius');
+    const support = ([dx, dy]) => type === 'circle' ?
+      [x + dx * radius, y + dy * radius] :
+      [center[0] + (Math.abs(dx) < 1e-10 ? 0 : Math.sign(dx) * n('w') / 2),
+        center[1] + (Math.abs(dy) < 1e-10 ? 0 : Math.sign(dy) * n('h') / 2)];
+    for (const [id, direction, side] of [
+      ['overrunAlong', [c, s], 'right'], ['overrunAcross', [s, -c], 'left']
+    ]) {
+      const distance = n(id);
+      const from = support(direction);
+      const to = from.map((value, i) => value + distance * direction[i]);
+      spans.push({from, to, endpoint: 'end', side, text: diagram.dataset[id] + ' ' + diagramNumber(distance)});
+    }
+  }
   if (type === 'line' || (type === 'holes' && layout === 'row')) {
     const end = [n('endX'), n('endY')];
     points.push({at: end, text: diagram.dataset.end + ' ' + end.map(diagramNumber).join(', ')});
@@ -1063,7 +1081,7 @@ function drawPlanAnnotations(group, project, {points, spans, cutter, holeOutline
     const [dx, dy] = shift;
     svgNode(group, 'path', {class: 'diagram-dimension',
       d: `M${x0} ${y0} L${x0 + dx} ${y0 + dy} L${x1 + dx} ${y1 + dy} L${x1} ${y1}`});
-    const at = endpoint ? [side === 'left' ? x0 + dx : x1 + dx, side === 'left' ? y0 + dy : y1 + dy] :
+    const at = endpoint ? (endpoint !== 'end' && side === 'left' ? [x0 + dx, y0 + dy] : [x1 + dx, y1 + dy]) :
       [(x0 + x1) / 2 + dx, (y0 + y1) / 2 + dy];
     if (endpoint && dx === 0 && dy === 0) {
       const length = Math.hypot(x1 - x0, y1 - y0);
@@ -1226,7 +1244,10 @@ function updatePrimitiveFields() {
     const layoutFields = {count: ['row', 'circle'], endX: ['row'], endY: ['row'],
       radius: ['circle'], angle: ['circle'], w: ['corners'], h: ['corners']};
     const eligible = DdcsPrimitives.canRampContour(type, values);
-    if (id === 'retractBetween') control.disabled = !eligible;
+    if (id === 'retractBetween') {
+      byId('retract-rule').hidden = eligible;
+      if (!eligible) control.checked = true;
+    }
     const field = control.closest('.primitive-field');
     if (id === 'x' || id === 'y') {
       const label = coordinateLabel(type, values.layout, id);
@@ -1246,6 +1267,7 @@ function renderPrimitive() {
   const {template, fields} = DdcsPrimitives.types[primitiveType.value];
   const saved = primitiveSettings[primitiveKey()] || {};
   primitiveFields.replaceChildren();
+  byId('retract-rule').hidden = !['rectangle', 'circle'].includes(primitiveType.value);
   byId('primitive-default').hidden = !template;
   byId('primitive-as-program').disabled = Boolean(template);
   primitiveMessage.textContent = '';
@@ -1276,6 +1298,8 @@ function renderPrimitive() {
 }
 
 function rememberPrimitive() {
+  const retract = primitiveFields.querySelector('[data-primitive="retractBetween"]');
+  if (retract && !DdcsPrimitives.canRampContour(primitiveType.value, primitiveInput())) retract.checked = true;
   primitiveSettings[primitiveKey()] = primitiveInput();
   updatePrimitiveFields();
   persist();
