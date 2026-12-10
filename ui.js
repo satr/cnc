@@ -155,10 +155,12 @@ function createPanel(view, index) {
     return Array.from({length: 4}, () => row.insertCell());
   });
   const note = document.createElement('small');
-  metrics.append(command, description, metricMode, table, note);
+  const status = document.createElement('div');
+  status.append(metricMode, table, note);
+  metrics.append(command, description, status);
   panel.append(controls, canvas, metrics);
   byId('views').append(panel);
-  const state = {article:panel, canvas, select, metrics, command, description, metricMode, values, note, yaw: Math.PI / 4, pitch: Math.PI / 6, drag: null};
+  const state = {article:panel, canvas, select, metrics, status, command, description, metricMode, values, note, yaw: Math.PI / 4, pitch: Math.PI / 6, drag: null};
   metricMode.addEventListener('change', () => { draw(state); persist(); });
   function rotate(dx, dy) {
     state.yaw += dx / 150;
@@ -301,11 +303,6 @@ function drawTool(ctx, panel, point) {
   ctx.fillRect(tip[0] - 1, tip[1] - 1, 2, 2);
 }
 function drawMetrics(panel, readout) {
-  const line = readout.line;
-  panel.command.textContent = line ? 'Line ' + line + ' · ' + result.sourceLines[line - 1] : 'Ready';
-  panel.description.textContent = line ? result.lines[line - 1].description : '';
-  panel.command.title = panel.command.textContent;
-  panel.description.title = panel.description.textContent;
   const peaks = panel.metricMode.value === 'peaks';
   const measures = peaks ? ['maxPosition', 'maxVelocity', 'maxAcceleration'] :
     ['position', 'velocity', 'acceleration'];
@@ -324,11 +321,17 @@ function drawMetrics(panel, readout) {
 function draw(panel) {
   const ctx = panel.canvas.getContext('2d');
   ctx.clearRect(0, 0, 600, 380);
-  panel.metrics.hidden = !panel.fit || !byId('show-status').checked;
+  panel.metrics.hidden = !panel.fit;
+  panel.status.hidden = !byId('show-status').checked;
   if (!panel.fit) return;
   const readout = result.readout(currentTime);
   const sample = readout.point;
-  if (!panel.metrics.hidden) drawMetrics(panel, readout);
+  const line = readout.line;
+  panel.command.textContent = line ? 'Line ' + line + ' · ' + result.sourceLines[line - 1] : 'Ready';
+  panel.description.textContent = line ? result.lines[line - 1].description : '';
+  panel.command.title = panel.command.textContent;
+  panel.description.title = panel.description.textContent;
+  if (!panel.status.hidden) drawMetrics(panel, readout);
   ctx.font = '15px system-ui';
   ctx.lineWidth = 0.65;
   ctx.setLineDash([]);
