@@ -76,7 +76,8 @@ function persist() {
     drawers: Object.fromEntries(drawerIds.map(id => [id, byId(id).open])),
     compactDrawers: compact.matches,
     axes: axisRows.map(({start, gap, preload}) => [start.value, gap.value, preload.value]),
-    views: panels.map(({select, yaw, pitch, metricMode}) => [select.value, yaw, pitch, metricMode.value])
+    views: panels.map(({select, yaw, pitch, metricMode, visibleMetricMode}) =>
+      [select.value, yaw, pitch, metricMode.value, visibleMetricMode])
   });
 }
 function restore() {
@@ -101,7 +102,9 @@ function restore() {
     if (viewModes.includes(saved[0])) panel.select.value = saved[0];
     if (Number.isFinite(saved[1])) panel.yaw = saved[1];
     if (Number.isFinite(saved[2])) panel.pitch = Math.max(-Math.PI / 2, Math.min(Math.PI / 2, saved[2]));
-    panel.metricMode.value = saved[3] === 'peaks' ? 'peaks' : 'current';
+    panel.visibleMetricMode = saved[3] === 'peaks' || (saved[3] === 'hidden' && saved[4] === 'peaks') ?
+      'peaks' : 'current';
+    panel.metricMode.value = saved[3] === 'hidden' ? 'hidden' : panel.visibleMetricMode;
     panel.canvas.classList.toggle('orbit', panel.select.value === 'orbit');
   });
   byId('reversal-details').open = restored.details === true;
@@ -139,6 +142,7 @@ function createPanel(view, index) {
   metricMode.setAttribute('aria-label', label + ' metrics');
   metricMode.add(new Option('Current', 'current'));
   metricMode.add(new Option('Peaks', 'peaks'));
+  metricMode.add(new Option('Hide status', 'hidden'));
   const table = document.createElement('table');
   const heading = table.createTHead().insertRow();
   for (const text of ['Metric', 'X', 'Y', 'Z', '|XYZ|']) {
@@ -158,12 +162,18 @@ function createPanel(view, index) {
   });
   const note = document.createElement('small');
   const status = document.createElement('div');
-  status.append(metricMode, table, note);
+  const readings = document.createElement('div');
+  readings.append(table, note);
+  status.append(metricMode, readings);
   metrics.append(command, description, status);
   panel.append(controls, canvas, metrics);
   byId('views').append(panel);
-  const state = {article:panel, canvas, select, metrics, status, command, description, metricMode, values, note, yaw: Math.PI / 4, pitch: Math.PI / 6, drag: null};
-  metricMode.addEventListener('change', () => { draw(state); persist(); });
+  const state = {article:panel, canvas, select, metrics, status, command, description, metricMode, readings, values, note, visibleMetricMode: 'current', yaw: Math.PI / 4, pitch: Math.PI / 6, drag: null};
+  metricMode.addEventListener('change', () => {
+    if (metricMode.value !== 'hidden') state.visibleMetricMode = metricMode.value;
+    draw(state);
+    persist();
+  });
   function rotate(dx, dy) {
     state.yaw += dx / 150;
     state.pitch = Math.max(-Math.PI / 2, Math.min(Math.PI / 2, state.pitch + dy / 150));
@@ -349,6 +359,7 @@ function draw(panel) {
   ctx.clearRect(0, 0, 600, 380);
   panel.metrics.hidden = !panel.fit;
   panel.status.hidden = !byId('show-status').checked;
+  panel.readings.hidden = panel.metricMode.value === 'hidden';
   if (!panel.fit) return;
   const readout = result.readout(currentTime);
   const sample = readout.point;
@@ -357,7 +368,7 @@ function draw(panel) {
   panel.description.textContent = line ? result.lines[line - 1].description : '';
   panel.command.title = panel.command.textContent;
   panel.description.title = panel.description.textContent;
-  if (!panel.status.hidden) drawMetrics(panel, readout);
+  if (!panel.status.hidden && !panel.readings.hidden) drawMetrics(panel, readout);
   ctx.font = '15px system-ui';
   ctx.lineWidth = 0.65;
   ctx.setLineDash([]);
@@ -700,7 +711,10 @@ function scrub(time) {
 byId('restart').addEventListener('click', () => scrub(0));
 byId('finish').addEventListener('click', () => scrub(result.samples.at(-1).time));
 byId('timeline').addEventListener('input', event => scrub(event.target.valueAsNumber));
-byId('overlays').addEventListener('change', () => {
+byId('overlays').addEventListener('change', event => {
+  if (event.target === byId('show-status') && event.target.checked) {
+    for (const panel of panels) panel.metricMode.value = panel.visibleMetricMode;
+  }
   updateGrid();
   updateTool();
   panels.forEach(rebuild);
