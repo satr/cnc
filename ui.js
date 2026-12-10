@@ -27,7 +27,7 @@ const compactViewNames = {front:'Front', top:'Top', right:'Right', orbit:'3D'};
 const viewModes = Object.keys(viewNames);
 const axisColors = ['#fa988b', '#a8d690', '#8bc6ff'];
 const toolRotationIds = ['tool-rotation-x', 'tool-rotation-y', 'tool-rotation-z'];
-const fields = ['line-numbers', 'line-descriptions', 'ddcs-commands', 'rapid', 'speed', 'mechanics', 'grid-x', 'grid-y', 'grid-z', 'axis-arrows', 'tool',
+const fields = ['line-numbers', 'line-descriptions', 'ddcs-commands', 'rapid', 'speed', 'mechanics', 'grid-x', 'grid-y', 'grid-z', 'axis-arrows', 'tool', 'show-status',
   'grid-step', 'tool-direction', ...toolRotationIds];
 let storage;
 try { storage = globalThis.localStorage; } catch { /* Local storage may be disabled. */ }
@@ -300,13 +300,7 @@ function drawTool(ctx, panel, point) {
   ctx.fillStyle = '#f3f8fc';
   ctx.fillRect(tip[0] - 1, tip[1] - 1, 2, 2);
 }
-function draw(panel) {
-  const ctx = panel.canvas.getContext('2d');
-  ctx.clearRect(0, 0, 600, 380);
-  panel.metrics.hidden = !panel.fit;
-  if (!panel.fit) return;
-  const readout = result.readout(currentTime);
-  const sample = readout.point;
+function drawMetrics(panel, readout) {
   const line = readout.line;
   panel.command.textContent = line ? 'Line ' + line + ' · ' + result.sourceLines[line - 1] : 'Ready';
   panel.description.textContent = line ? result.lines[line - 1].description : '';
@@ -324,8 +318,17 @@ function draw(panel) {
     });
   });
   panel.note.textContent = (result.mechanics ? 'Modeled table' : 'Programmed path') +
-    (peaks ? ' · Peaks since start.' : ' · |XYZ| is the vector magnitude.') +
+    (peaks ? ' · Largest absolute values since start.' : ' · |XYZ| is the vector magnitude.') +
     ' Acceleration estimated over 0.1 s.';
+}
+function draw(panel) {
+  const ctx = panel.canvas.getContext('2d');
+  ctx.clearRect(0, 0, 600, 380);
+  panel.metrics.hidden = !panel.fit || !byId('show-status').checked;
+  if (!panel.fit) return;
+  const readout = result.readout(currentTime);
+  const sample = readout.point;
+  if (!panel.metrics.hidden) drawMetrics(panel, readout);
   ctx.font = '15px system-ui';
   ctx.lineWidth = 0.65;
   ctx.setLineDash([]);
