@@ -248,7 +248,12 @@
     return {text: before + insertion + after, caret: cursor + insertion.length};
   }
 
-  const primitives = {types, generate, insert, canRampContour};
+  function assemble(snippet, start, end) {
+    return [generate('start', {template: start ?? types.start.template}), snippet,
+      generate('end', {template: end ?? types.end.template})].join('\n');
+  }
+
+  const primitives = {types, generate, insert, canRampContour, assemble};
   if (typeof module !== 'undefined') module.exports = primitives;
   else globalThis.DdcsPrimitives = primitives;
 }());

@@ -162,3 +162,7 @@ th .info[open] { display:block; }
 
 #primitive-fields .primitive-check { display: flex; align-items: center; }
 #primitive-fields .primitive-check input { width: auto; flex: none; }
+
+.editor-actions { display: flex; flex-wrap: wrap; gap: .25rem; margin-top: .5rem; }
+.editor-actions button { margin: 0; }
+#editor-message { display: block; font-size: .9rem; }

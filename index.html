@@ -4,12 +4,12 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>DDCS NC Simulator</title>
-  <link rel="stylesheet" href="style.css?v=contour-ramp">
+  <link rel="stylesheet" href="style.css?v=editor-actions">
   <script defer src="model.js?v=primitives"></script>
   <script defer src="view.js?v=path-progress"></script>
   <script defer src="settings.js"></script>
-  <script defer src="primitives.js?v=contour-ramp"></script>
-  <script defer src="ui.js?v=contour-ramp"></script>
+  <script defer src="primitives.js?v=editor-actions"></script>
+  <script defer src="ui.js?v=editor-actions"></script>
 </head>
 <body>
   <main>
@@ -93,6 +93,16 @@
           <label><input id="line-numbers" type="checkbox" checked> Line numbers</label>
           <label><input id="line-descriptions" type="checkbox" checked> Operations</label>
         </div>
+        <div class="editor-actions" role="group" aria-label="NC editor actions">
+          <button id="editor-undo" type="button" disabled>Undo</button>
+          <button id="editor-redo" type="button" disabled>Redo</button>
+          <button id="editor-copy" type="button">Copy</button>
+          <button id="editor-paste" type="button">Paste</button>
+          <button id="editor-cut" type="button">Cut</button>
+          <button id="editor-clear" type="button">Clear</button>
+          <button id="editor-default" type="button">Default</button>
+        </div>
+        <output id="editor-message" role="status"></output>
         <div class="program-editor">
           <textarea id="program" wrap="off" aria-describedby="program-error" aria-label="NC program text" autocapitalize="off" autocomplete="off" required spellcheck="false">G21
 G90
@@ -118,6 +128,7 @@ M30</textarea>
         <div id="primitive-fields"></div>
         <button id="primitive-default" type="button" hidden>Load default</button>
         <button id="primitive-insert" type="button">Insert into program</button>
+        <label><input id="primitive-as-program" type="checkbox"> As program</label>
         <output id="primitive-message" role="status"></output>
       </details>
       <details id="setup-panel" class="control-card" open>

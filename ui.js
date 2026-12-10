@@ -438,12 +438,107 @@ function highlightProgramLine(line) {
   syncProgramScroll();
 }
 
-program.addEventListener('scroll', syncProgramScroll);
-program.addEventListener('input', () => {
+const editorMessage = byId('editor-message');
+const editorUndo = byId('editor-undo');
+const editorRedo = byId('editor-redo');
+const undoStack = [];
+const redoStack = [];
+const editorSnapshot = () => ({text: program.value, start: program.selectionStart, end: program.selectionEnd});
+let editorState = editorSnapshot();
+
+function refreshEditor() {
   pause();
   refreshProgramLines();
   byId('program-error').hidden = true;
   byId('play').disabled = program.value !== previewedSource || !(Number(byId('timeline').max) > 0);
+  editorUndo.disabled = undoStack.length === 0;
+  editorRedo.disabled = redoStack.length === 0;
+  editorMessage.textContent = '';
+}
+
+function recordEdit() {
+  const snapshot = editorSnapshot();
+  if (editorState.text !== snapshot.text) {
+    undoStack.push(editorState);
+    if (undoStack.length > 50) undoStack.shift();
+    redoStack.length = 0;
+  }
+  editorState = snapshot;
+  refreshEditor();
+}
+
+function replaceEditor(text, caret) {
+  editorState = editorSnapshot();
+  program.value = text;
+  program.setSelectionRange(caret, caret);
+  recordEdit();
+}
+
+function stepHistory(from, to) {
+  const snapshot = from.pop();
+  if (!snapshot) return;
+  to.push(editorSnapshot());
+  program.value = snapshot.text;
+  program.setSelectionRange(snapshot.start, snapshot.end);
+  editorState = editorSnapshot();
+  refreshEditor();
+}
+
+const undoEdit = () => stepHistory(undoStack, redoStack);
+const redoEdit = () => stepHistory(redoStack, undoStack);
+editorUndo.addEventListener('click', undoEdit);
+editorRedo.addEventListener('click', redoEdit);
+program.addEventListener('scroll', syncProgramScroll);
+program.addEventListener('beforeinput', event => {
+  if (event.cancelable && ['historyUndo', 'historyRedo'].includes(event.inputType)) {
+    event.preventDefault();
+    if (event.inputType === 'historyUndo') undoEdit();
+    else redoEdit();
+  } else {
+    editorState = editorSnapshot();
+  }
+});
+program.addEventListener('keydown', event => {
+  if (!(event.ctrlKey || event.metaKey) || event.altKey) return;
+  const key = event.key.toLowerCase();
+  if (key !== 'z' && key !== 'y') return;
+  event.preventDefault();
+  if (key === 'y' || event.shiftKey) redoEdit();
+  else undoEdit();
+});
+program.addEventListener('input', recordEdit);
+
+async function clipboardEdit(action) {
+  const {text, start, end} = editorSnapshot();
+  try {
+    if (action === 'paste') {
+      const pasted = await navigator.clipboard.readText();
+      if (pasted && program.value === text) {
+        replaceEditor(text.slice(0, start) + pasted + text.slice(end), start + pasted.length);
+      }
+    } else {
+      if (start === end && action === 'cut') {
+        editorMessage.textContent = 'Select text to cut.';
+        return;
+      }
+      await navigator.clipboard.writeText(start === end ? text : text.slice(start, end));
+      if (action === 'cut' && program.value === text) replaceEditor(text.slice(0, start) + text.slice(end), start);
+      editorMessage.textContent = action === 'cut' ? 'Selection cut.' : 'Copied to clipboard.';
+    }
+  } catch {
+    editorMessage.textContent = 'Clipboard access is unavailable. Use the editor’s keyboard or selection menu.';
+  }
+}
+for (const action of ['copy', 'paste', 'cut']) {
+  byId('editor-' + action).addEventListener('click', () => clipboardEdit(action));
+}
+byId('editor-clear').addEventListener('click', () => {
+  if (program.value && window.confirm('Clear the NC editor?')) replaceEditor('', 0);
+});
+byId('editor-default').addEventListener('click', () => {
+  if (program.value !== program.defaultValue && window.confirm('Replace the NC text with the default example?')) {
+    replaceEditor(program.defaultValue, 0);
+  }
 });
 function refreshProgramAnnotations() {
   const line = activeLine;
@@ -659,7 +754,11 @@ function selectFile(handle, name, status) {
   byId('file-status').textContent = name + ' · ' + status;
 }
 async function loadFile(file, handle) {
-  byId('program').value = await file.text();
+  program.value = await file.text();
+  undoStack.length = 0;
+  redoStack.length = 0;
+  editorState = editorSnapshot();
+  refreshEditor();
   selectFile(handle, file.name, handle ? 'original available for saving' : 'use Save As for a copy');
   run();
 }
@@ -731,6 +830,7 @@ function renderPrimitive() {
   const saved = primitiveSettings[primitiveKey()] || {};
   primitiveFields.replaceChildren();
   byId('primitive-default').hidden = !template;
+  byId('primitive-as-program').disabled = Boolean(template);
   primitiveMessage.textContent = '';
   for (const {id, label, value, options} of fields || [{id: 'template', label: 'Template commands', value: template}]) {
     const control = document.createElement(template ? 'textarea' : options ? 'select' : 'input');
@@ -778,13 +878,20 @@ byId('primitive-insert').addEventListener('click', () => {
     if (ddcsOnly) input.arcOutput = 'segments';
     if (!DdcsPrimitives.canRampContour(type, input)) delete input.retractBetween;
     const snippet = DdcsPrimitives.generate(type, input);
-    DdcsModel.validateCommands(snippet, ddcsOnly);
-    const insertion = DdcsPrimitives.insert(program.value, snippet, program.selectionStart, type);
-    program.value = insertion.text;
-    program.setSelectionRange(insertion.caret, insertion.caret);
-    program.dispatchEvent(new Event('input', {bubbles: true}));
+    const asProgram = byId('primitive-as-program').checked && !DdcsPrimitives.types[type].template;
+    const profile = byId('command-set').value;
+    const text = asProgram ? DdcsPrimitives.assemble(snippet, primitiveSettings['start-' + profile]?.template,
+      primitiveSettings['end-' + profile]?.template) : snippet;
+    DdcsModel.validateCommands(text, ddcsOnly);
+    if (asProgram) {
+      replaceEditor(text, text.length);
+    } else {
+      const insertion = DdcsPrimitives.insert(program.value, text, program.selectionStart, type);
+      replaceEditor(insertion.text, insertion.caret);
+    }
     byId('program-panel').open = true;
-    primitiveMessage.textContent = 'Inserted ' + DdcsPrimitives.types[type].label.toLowerCase() + '.';
+    primitiveMessage.textContent = asProgram ? 'Replaced editor text with a complete program. Undo is available.' :
+      'Inserted ' + DdcsPrimitives.types[type].label.toLowerCase() + '.';
   } catch (error) {
     primitiveMessage.textContent = error.message;
   }
