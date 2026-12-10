@@ -249,12 +249,16 @@ function drawArrow(ctx, [start, end], axis) {
 }
 function drawTool(ctx, panel, point) {
   const tip = panel.fit(point);
-  const rim = toolShape.map(vertex => panel.fit(vertex.map((offset, axis) => point[axis] + offset)));
+  const projectedRim = toolShape.map(vertex => panel.fit(vertex.map((offset, axis) => point[axis] + offset)));
+  const radius = Math.max(...projectedRim.map(([x, y]) => Math.hypot(x - tip[0], y - tip[1])));
+  // Keep the tool marker legible when the scene scales down or the cone is viewed end-on.
+  const scale = radius > 0 ? Math.max(1, 21 / radius) : 1;
+  const rim = projectedRim.map(([x, y]) => [tip[0] + (x - tip[0]) * scale, tip[1] + (y - tip[1]) * scale]);
   const center = rim.reduce(([x, y], vertex) => [x + vertex[0] / rim.length, y + vertex[1] / rim.length], [0, 0]);
   const dx = center[0] - tip[0], dy = center[1] - tip[1];
   ctx.setLineDash([]);
-  ctx.lineWidth = 1;
-  ctx.fillStyle = 'rgba(190, 216, 236, 0.4)';
+  ctx.lineWidth = 1.5;
+  ctx.fillStyle = 'rgba(190, 216, 236, 0.55)';
   ctx.strokeStyle = '#d4e5f3';
   if (Math.hypot(dx, dy) > 0.01) {
     const edges = rim.slice().sort((a, b) => dx * (a[1] - b[1]) - dy * (a[0] - b[0]));

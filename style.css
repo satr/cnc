@@ -11,8 +11,8 @@ th, td { padding: .2rem; }
 button { margin: .6rem .25rem .25rem 0; padding: .45rem .7rem; }
 svg { width: 100%; background: #111d29; }
 .legend { display: flex; gap: 1rem; }
-.legend span:first-child { color: #8bc6ff; }
-.legend span:last-child { color: #ffca79; }
+.legend-command { color: #8bc6ff; }
+.legend-model { color: #ffca79; }
 .view-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: .75rem; }
 .view-grid article { background: #111d29; border: 1px solid #35495b; border-radius: .5rem; overflow: hidden; }
 .view-grid header { display: flex; justify-content: space-between; align-items: center; padding: .35rem .65rem; }
@@ -29,8 +29,8 @@ svg { width: 100%; background: #111d29; }
 input[inputmode=decimal] { width: 5.2rem; }
 .file-actions { display: flex; flex-wrap: wrap; align-items: center; gap: .25rem; }
 .file-actions output, #grid-status { font-size: .9rem; color: #b7c9db; }
-.legend span::before { content: ''; display: inline-block; width: 2rem; margin-right: .4rem; border-top: 2px solid currentColor; vertical-align: middle; }
-.legend .dashed::before { border-top-style: dashed; }
+.legend-item > span::before { content: ''; display: inline-block; width: 2rem; margin-right: .4rem; border-top: 2px solid currentColor; vertical-align: middle; }
+.legend-item > .dashed::before { border-top-style: dashed; }
 .legend [hidden] { display: none; }
 .tool-pose { display: flex; flex-wrap: wrap; align-items: center; gap: .45rem .8rem; width: 100%; }
 .tool-pose input { width: 3.6rem; }
