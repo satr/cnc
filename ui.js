@@ -1674,15 +1674,8 @@ const layoutFields = byId('layout-fields');
 const layoutMessage = byId('layout-message');
 const layoutPreview = byId('layout-preview');
 const layoutHolder = byId('layout-holder');
-const layoutAzimuth = byId('layout-azimuth');
-const layoutElevation = byId('layout-elevation');
-const layoutSettings = {version: 3, dimensions: {}, holders: {}};
+const layoutSettings = {version: 4, dimensions: {}, holders: {}};
 const savedLayout = restored.layoutSettings;
-for (const control of [layoutAzimuth, layoutElevation]) {
-  const saved = savedLayout?.[control.id];
-  if (Number.isFinite(saved)) control.value = saved;
-  layoutSettings[control.id] = Number(control.value);
-}
 for (const [id, {label}] of Object.entries(CncLayouts.layouts)) {
   layoutType.add(new Option(label, id));
   const saved = {...savedLayout?.dimensions?.[id]};
@@ -1693,6 +1686,10 @@ for (const [id, {label}] of Object.entries(CncLayouts.layouts)) {
   if ((savedLayout?.version ?? 0) < 3) {
     if (id === 'sherlineMill' && saved.height === 219.2) delete saved.height;
     if (id === 'sherlineVertical' && saved.height === 220) delete saved.height;
+  }
+  if ((savedLayout?.version ?? 0) < 4 && CncLayouts.modeFor(id) !== 'milling') {
+    if (saved.diameter === 50) delete saved.diameter;
+    if (saved.length === 65) delete saved.length;
   }
   layoutSettings.dimensions[id] = CncLayouts.dimensions(id, saved);
   layoutSettings.holders[id] = savedLayout?.holders?.[id] === 'ER16' ? 'ER16' : 'ER11';
@@ -1707,8 +1704,7 @@ function drawLayout() {
   const {type, view, dimensions} = layoutSettings;
   const assembly = CncLayouts.assembly(type, dimensions[type], layoutSettings.holders[type]);
   const is3d = view === '3D';
-  const azimuth = layoutSettings[layoutAzimuth.id], elevation = layoutSettings[layoutElevation.id];
-  byId('layout-orbit').hidden = !is3d;
+  const azimuth = 145, elevation = 30;
   const parts = is3d ? CncLayouts.orbit(assembly, azimuth, elevation) : CncLayouts.project(assembly, view);
   const corners = parts.flatMap(part => part.points ??
     [[part.x - part.width / 2, part.y - part.height / 2], [part.x + part.width / 2, part.y + part.height / 2]]);
@@ -1801,20 +1797,6 @@ layoutView.addEventListener('change', () => {
 layoutHolder.addEventListener('change', () => {
   layoutSettings.holders[layoutSettings.type] = layoutHolder.value;
   drawLayout();
-});
-for (const control of [layoutAzimuth, layoutElevation]) {
-  control.addEventListener('input', () => {
-    layoutSettings[control.id] = Number(control.value);
-    drawLayout();
-  });
-}
-byId('layout-orbit-reset').addEventListener('click', () => {
-  for (const control of [layoutAzimuth, layoutElevation]) {
-    control.value = control.defaultValue;
-    layoutSettings[control.id] = Number(control.value);
-  }
-  drawLayout();
-  persist();
 });
 byId('layout-reset').addEventListener('click', () => {
   layoutSettings.dimensions[layoutSettings.type] = CncLayouts.dimensions(layoutSettings.type);

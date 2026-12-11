@@ -4,15 +4,15 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>CNC Toolpath Simulator</title>
-  <link rel="stylesheet" href="style.css?v=layout-fixtures">
+  <link rel="stylesheet" href="style.css?v=fixed-machine-view">
   <script defer src="model.js?v=machine-profiles"></script>
   <script defer src="view.js?v=path-comparison"></script>
   <script defer src="settings.js"></script>
   <script defer src="primitives.js?v=cut-direction"></script>
   <script defer src="machine.js?v=machine-profiles"></script>
   <script defer src="physics.js?v=long-physics"></script>
-  <script defer src="layouts.js?v=layout-fixtures"></script>
-  <script defer src="ui.js?v=layout-fixtures"></script>
+  <script defer src="layouts.js?v=fixed-machine-view"></script>
+  <script defer src="ui.js?v=fixed-machine-view"></script>
 </head>
 <body>
   <main>
@@ -227,11 +227,6 @@ M30</textarea>
           </div>
           <div>
             <label>View <select id="layout-view"></select></label>
-            <div id="layout-orbit" hidden>
-              <label>Horizontal rotation (°) <input id="layout-azimuth" type="range" min="-180" max="180" value="35"></label>
-              <label>Viewing angle above table (°) <input id="layout-elevation" type="range" min="0" max="90" value="30"></label>
-              <button id="layout-orbit-reset" type="button">Reset 3D view</button>
-            </div>
             <svg id="layout-preview" role="img"></svg>
             <div class="layout-key">
               <span class="structure">Frame</span><span class="table">Table</span><span class="spindle">Spindle</span>

@@ -19,7 +19,7 @@ The drawing shows the reference position. Posted NC continues to play in control
 
 The 60880 width uses the standard slide width as an editable assumption. Frame cross-sections, unlisted table thickness, component placement, and conversion clearances are schematic values. Use dimensions from the actual assembly for those fields. Each preset retains its own edits.
 
-**Sherline lathe-bed milling + 60880** and **Sherline mill-column turning + 60880** share the narrow short-bed lathe reference footprint. Edit the base width to match your casting. In milling layouts, choose **ER11** or **ER16** and set the holder projection below the spindle nose, up to 50 mm. The cutter is drawn separately with a fixed illustrative length. In **3D**, use **Horizontal rotation** and **Viewing angle above table** to rotate the model.
+**Sherline lathe-bed milling + 60880** and **Sherline mill-column turning + 60880** share the narrow short-bed lathe reference footprint. Edit the base width to match your casting. In milling layouts, choose **ER11** or **ER16** and set the holder projection below the spindle nose, up to 50 mm. The cutter is drawn separately with a fixed illustrative length. The **3D** view uses a fixed viewing angle. Turning stock defaults to 10 mm in diameter and 13 mm in length.
 
 **Cross slide lift above base** sets the saddle height beneath the table. The horizontal lathe shows one tool post on the cross slide. Lathe-bed milling shows rectangular stock on the table and a cutter held in the ER collet. Mill-column turning shows round stock in the spindle chuck and three table-mounted tools pointing toward the column.
 
