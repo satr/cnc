@@ -255,7 +255,7 @@ path.diagram-plunge { fill: none; stroke: #cbb5f7; stroke-width: 1.35; }
 #configuration-panel .table { color: #b6a4e3; }
 
 #configuration-panel .holder { color: #ef9ed4; }
-#layout-preview polygon { fill: currentColor; fill-opacity: 1; stroke: #111d29; stroke-width: .4; }
+#layout-preview polygon { fill: currentColor; fill: color-mix(in srgb, currentColor, #111d29 var(--face-shade)); stroke: #233446; stroke-width: .5; }
 
 #configuration-panel .chuck { color: #638eaf; }
 #configuration-panel .post { color: #919aa9; }
@@ -268,3 +268,17 @@ path.diagram-plunge { fill: none; stroke: #cbb5f7; stroke-width: 1.35; }
 .configuration-fields label:not([hidden]) { display: flex; flex-wrap: wrap; align-items: center; gap: .35rem; }
 .configuration-fields select { max-width: 100%; }
 #configuration-map { margin: 0; }
+
+#layout-preview .configuration-arrow path { fill: none; stroke: currentColor; stroke-width: 1.6; stroke-linecap: round; stroke-linejoin: round; }
+#layout-preview :is(.configuration-arrow text, .configuration-fixed) {
+  fill: currentColor;
+  paint-order: stroke;
+  stroke: #111d29;
+  stroke-width: 3px;
+  stroke-linejoin: round;
+  font: 600 12px system-ui, sans-serif;
+  text-anchor: middle;
+  dominant-baseline: middle;
+}
+#layout-preview .configuration-leader { fill: none; stroke: #b7c9db; stroke-width: 1; }
+#layout-preview .configuration-fixed { color: #e7eef5; font-size: 11px; }

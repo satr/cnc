@@ -1704,20 +1704,41 @@ const camSigns = ['X', 'Y', 'Z'].map(axis => axisSelector('CAM ' + axis + ' dire
   configurationSigns, [['Positive', '1'], ['Negative', '-1']]));
 
 function drawConfiguration() {
-  const preset = CncLayouts.presets[configuration.type];
-  const parts = CncLayouts.orbit(CncLayouts.assembly(preset.drawing), 145, 30);
-  const corners = parts.flatMap(part => part.points);
+  const {type, profiles} = configuration;
+  const {faces, arrows, fixed} = CncLayouts.configurationDrawing(type, profiles[type]);
+  const corners = [...faces.flatMap(face => face.points), ...arrows.flatMap(arrow => arrow.points), ...(fixed ?? [])];
   const left = Math.min(...corners.map(([x]) => x)), right = Math.max(...corners.map(([x]) => x));
   const top = Math.min(...corners.map(([, y]) => y)), bottom = Math.max(...corners.map(([, y]) => y));
-  const scale = Math.min(290 / (right - left), 166 / (bottom - top));
+  const scale = Math.min(300 / (right - left), 192 / (bottom - top));
+  const screen = ([x, y]) => [180 + (x - (left + right) / 2) * scale, 119 + (y - (top + bottom) / 2) * scale];
   layoutPreview.replaceChildren();
-  layoutPreview.setAttribute('viewBox', '0 0 320 190');
-  layoutPreview.setAttribute('aria-label', preset.label + ' reference arrangement');
-  for (const part of parts) {
-    const points = part.points.map(([x, y]) =>
-      (160 + (x - (left + right) / 2) * scale) + ',' + (95 + (y - (top + bottom) / 2) * scale)).join(' ');
-    svgNode(layoutPreview, 'polygon', {points, class: part.kind});
+  layoutPreview.setAttribute('viewBox', '0 0 360 238');
+  layoutPreview.setAttribute('aria-label', CncLayouts.presets[type].label + ' reference arrangement');
+  for (const face of faces) {
+    const points = face.points.map(point => screen(point).join(',')).join(' ');
+    svgNode(layoutPreview, 'polygon', {points, class: face.kind, style: '--face-shade:' + face.shade + '%'});
   }
+  for (const {axis, points} of arrows) {
+    const [[x1, y1], [x2, y2]] = points.map(screen);
+    const length = Math.hypot(x2 - x1, y2 - y1);
+    const dx = (x2 - x1) / length, dy = (y2 - y1) / length;
+    const group = svgNode(layoutPreview, 'g', {class: 'configuration-arrow', style: 'color:' + axisColors[letters.indexOf(axis)]});
+    const head = (x, y, direction) => {
+      const px = x - dx * 6 * direction, py = y - dy * 6 * direction;
+      return 'M ' + (px - dy * 3) + ' ' + (py + dx * 3) + ' L ' + x + ' ' + y +
+        ' L ' + (px + dy * 3) + ' ' + (py - dx * 3);
+    };
+    svgNode(group, 'path', {d: 'M ' + x1 + ' ' + y1 + ' L ' + x2 + ' ' + y2 +
+      ' ' + head(x1, y1, -1) + ' ' + head(x2, y2, 1)});
+    const side = Math.abs(dx) < .15 ? 1 : Math.sign(dx);
+    svgNode(group, 'text', {x: (x1 + x2) / 2 - dy * 13 * side, y: (y1 + y2) / 2 + dx * 13 * side}, axis);
+  }
+  if (fixed) {
+    const [[x1, y1], [x2, y2]] = fixed.map(screen);
+    svgNode(layoutPreview, 'path', {class: 'configuration-leader', d: 'M ' + x1 + ' ' + y1 + ' L ' + x2 + ' ' + y2});
+    svgNode(layoutPreview, 'text', {class: 'configuration-fixed', x: x2, y: y2 - 7}, 'Fixed headstock');
+  }
+
 }
 
 function showConfiguration() {

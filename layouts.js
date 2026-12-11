@@ -30,7 +30,7 @@ const CncLayouts = (() => {
   });
   layouts.horizontalMill = {
     label: 'Horizontal milling on column', mode: 'milling',
-    geometry: {...shortBed, height: 110, reach: 88.9, ...crossSlide}
+    geometry: {...shortBed, height: 49.09, reach: 88.9, ...crossSlide}
   };
   const presets = {
     verticalMill: {label: 'Vertical milling', drawing: 'sherlineLatheMill', spindle: 'Z', mount: 'head'},
@@ -149,11 +149,13 @@ const CncLayouts = (() => {
       const columnY = -depth * .4;
       const spindleY = columnY + reach;
       box('structure', [0, columnY, base + (height + 90) / 2], [55, 45, height + 90]);
-      box('structure', [0, columnY + reach / 2, spindleZ + 45], [55, reach, 45]);
       const horizontal = id === 'horizontalMill';
       if (horizontal) {
+        const headLength = Math.max(12, reach - 56);
+        box('structure', [0, columnY + headLength / 2, spindleZ], [55, headLength, 50]);
         box('spindle', [0, spindleY - 38, spindleZ], [65, 76, 65], 1);
       } else {
+        box('structure', [0, columnY + reach / 2, spindleZ + 45], [55, reach, 45]);
         box('spindle', [0, spindleY, spindleZ + 40], [65, 65, 80], 2);
       }
       if (mode === 'vertical') {
@@ -176,9 +178,7 @@ const CncLayouts = (() => {
         if (horizontal) {
           const stockCenter = spindleY + holderExtension + toolLength + stockY / 2 + 5;
           addTable(stockCenter);
-          box('stock', [0, stockCenter, spindleZ], [stockX, stockY, stockZ]);
-          box('structure', [0, stockCenter, (spindleZ - stockZ / 2 + tableTop) / 2],
-            [18, 18, Math.max(1, spindleZ - stockZ / 2 - tableTop)]);
+          box('stock', [0, stockCenter, tableTop + stockZ / 2], [stockX, stockY, stockZ]);
           box('holder', [0, spindleY + holderExtension / 2, spindleZ],
             [holderDiameter, holderExtension, holderDiameter], 1);
           box('tool', [0, spindleY + holderExtension + toolLength / 2, spindleZ], [8, toolLength, 8], 1);
@@ -214,6 +214,47 @@ const CncLayouts = (() => {
     ];
   }
 
+  function configurationDrawing(id, settings) {
+    const preset = presets[id];
+    const azimuth = id === 'horizontalMill' ? 135 : 145;
+    const elevation = id === 'lathe' ? 23 : 26;
+    const projectPoint = point => orbitPoint(point, azimuth, elevation);
+    const dimensionsForDrawing = id === 'columnLathe' ? {height: 85} : undefined;
+    const assemblyParts = assembly(preset.drawing, dimensionsForDrawing);
+    const bed = assemblyParts[0];
+    const table = assemblyParts.find(part => part.kind === 'table');
+    const spindle = assemblyParts.find(part => part.kind === 'spindle');
+    const [tableX, tableY, tableZ] = table.size;
+    const [, tableCenterY, tableCenterZ] = table.center;
+    const spindleCenterY = spindle.center[1];
+    const xReach = tableX * .38;
+    const arrows = [
+      {axis: settings.axes[0], endpoints: [
+        [-xReach, tableCenterY + tableY / 2 + 27, tableCenterZ + tableZ / 2],
+        [xReach, tableCenterY + tableY / 2 + 27, tableCenterZ + tableZ / 2]
+      ]},
+      {axis: settings.axes[1], endpoints: [
+        [bed.size[0] / 2 + 20, bed.size[1] * .10, 4],
+        [bed.size[0] / 2 + 20, bed.size[1] * .45, 4]
+      ]}
+    ];
+    if (id !== 'lathe') {
+      arrows.push({axis: settings.axes[2], endpoints: [
+        [-54, spindleCenterY, spindle.center[2] - 33],
+        [-54, spindleCenterY, spindle.center[2] + 39]
+      ]});
+    }
+    const fixed = id === 'lathe' ? [
+      [-20, spindleCenterY, spindle.center[2] + 32],
+      [-36, spindleCenterY - 25, spindle.center[2] + 62]
+    ].map(projectPoint) : null;
+    return {
+      faces: orbit(assemblyParts, azimuth, elevation),
+      arrows: arrows.map(({axis, endpoints}) => ({axis, points: endpoints.map(projectPoint)})),
+      fixed
+    };
+  }
+
   function orbit(parts, azimuth, elevation) {
     const faces = [];
     for (const {kind, center, size, axis, layer} of parts) {
@@ -236,13 +277,19 @@ const CncLayouts = (() => {
       const centerDepth = orbitPoint(center, azimuth, elevation)[2];
       for (const points of surfaces) {
         const order = points.reduce((sum, point) => sum + point[2], 0) / points.length;
-        if (order > centerDepth + 1e-8) faces.push({kind, points, order, layer});
+        if (order <= centerDepth + 1e-8) continue;
+        const [origin, a, b] = points;
+        const [ax, ay, az] = a.map((value, i) => value - origin[i]);
+        const [bx, by, bz] = b.map((value, i) => value - origin[i]);
+        const normal = [ay * bz - az * by, az * bx - ax * bz, ax * by - ay * bx];
+        const shade = Math.min(42, 8 + 34 * Math.abs(normal[0]) / Math.hypot(...normal));
+        faces.push({kind, points, order, layer, shade});
       }
     }
     return faces.sort((a, b) => a.layer - b.layer || a.order - b.order);
   }
 
-  return {presets, components, mounts, kinematics, programAxes, toolDirection, layouts, modeFor, views, viewNames, fields, maxDimension, dimensions, assembly, project, orbit, orbitPoint};
+  return {presets, components, mounts, kinematics, programAxes, toolDirection, layouts, modeFor, views, viewNames, fields, maxDimension, dimensions, assembly, project, orbit, orbitPoint, configurationDrawing};
 })();
 
 if (typeof module !== 'undefined') module.exports = CncLayouts;
