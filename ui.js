@@ -1740,7 +1740,7 @@ function showLayoutFields() {
     milling: 'X and Y move the table. Z moves the spindle and cutter.',
     lathe: 'X moves the tool radially. Y moves the tool along the fixed spindle.',
     vertical: 'X moves the tool radially. Z moves the spindle and workpiece.'
-  }[type];
+  }[CncLayouts.modeFor(type)];
   drawLayout();
 }
 

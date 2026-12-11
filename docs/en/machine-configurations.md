@@ -12,4 +12,11 @@ Enter base dimensions, spindle height, workpiece dimensions, and tool clearance 
 
 The drawing shows the reference position. Posted NC continues to play in controller coordinates. Layout dimensions do not affect playback, drive limits, or collision checks. For motion estimates, configure the separate [machine model](machine-model.md).
 
+### Sherline reference layouts
+
+- **Sherline 5400 / 5410 mill** uses the published 12-inch base length, 13 × 2.75-inch table, and 8-inch maximum table-to-spindle clearance. [Sherline 5400 / 5410 specifications](https://www.sherline.com/product/5400-cnc5410-cnc-cnc-ready-deluxe-mill/).
+- **Sherline short-bed lathe + 60880** uses the 15-inch bed and a spindle center 1.75 inches above the bed, derived from the published 3.5-inch swing. **Sherline mill-column turning + 60880** is a conversion reference using the same slide. The 60880 is 8 inches long and 0.850 inch thick, 0.225 inch thicker than the standard slide. [Sherline short-bed lathe](https://www.sherline.com/product/40004100-lathe-cnc-ready/) · [Sherline 60880 crosslide](https://www.sherline.com/product/60880-8-lathe-crosslide-manual-table-only/).
+
+The 60880 width uses the standard slide width as an editable assumption. Frame cross-sections, unlisted table thickness, component placement, and conversion clearances are schematic values. Use dimensions from the actual assembly for those fields. Each preset retains its own edits.
+
 [Documentation index](../README.md)

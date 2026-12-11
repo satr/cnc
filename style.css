@@ -259,3 +259,5 @@ path.diagram-plunge { fill: none; stroke: #cbb5f7; stroke-width: 1.35; }
 @media (min-width: 761px) {
   .machine-layout-workspace { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); }
 }
+
+#layout-panel .table { color: #b6a4e3; }
