@@ -951,15 +951,16 @@ function primitiveDimensions(type, inputs, fields, moves) {
   const isCenter = ['arc', 'circle'].includes(type) || (type === 'holes' && (layout === 'circle' || layout === 'single'));
   const points = [{at: anchor, text: (isCenter ? diagram.dataset.center : diagram.dataset.start) +
     ' ' + diagramNumber(x) + ', ' + diagramNumber(y)}];
+  const facing = inputs.mode === 'facing';
   const spans = [];
   let outline = [];
   if (type === 'rectangle' || (type === 'holes' && layout === 'corners')) {
     const right = x + n('w'), top = y + n('h');
     if (type === 'rectangle') outline = [anchor, [right, y], [right, top], [x, top], anchor];
     spans.push({from: anchor, to: [right, y], shift: [0, 20], text: label('w') + ' ' + diagramNumber(n('w'))});
-    spans.push({from: [right, y], to: [right, top], shift: [12, 0], side: 'right', text: diagram.dataset.height + ' ' + diagramNumber(n('h'))});
+    spans.push({from: [right, y], to: [right, top], shift: [12, 0], side: facing ? undefined : 'right', text: diagram.dataset.height + ' ' + diagramNumber(n('h'))});
   }
-  if (inputs.mode === 'facing') {
+  if (facing) {
     const angle = n('facingAngle') * Math.PI / 180;
     const c = Math.cos(angle), s = Math.sin(angle);
     const center = type === 'circle' ? anchor : [x + n('w') / 2, y + n('h') / 2];
@@ -968,13 +969,14 @@ function primitiveDimensions(type, inputs, fields, moves) {
       [x + dx * radius, y + dy * radius] :
       [center[0] + (Math.abs(dx) < 1e-10 ? 0 : Math.sign(dx) * n('w') / 2),
         center[1] + (Math.abs(dy) < 1e-10 ? 0 : Math.sign(dy) * n('h') / 2)];
-    for (const [id, direction, side] of [
-      ['overrunAlong', [c, s], 'right'], ['overrunAcross', [s, -c], 'left']
+    for (const [id, axis] of [
+      ['overrunAlong', [c, s]], ['overrunAcross', [s, -c]]
     ]) {
+      const direction = axis[0] < -1e-10 ? axis.map(value => -value) : axis;
       const distance = n(id);
       const from = support(direction);
       const to = from.map((value, i) => value + distance * direction[i]);
-      spans.push({from, to, endpoint: 'end', side, text: diagram.dataset[id] + ' ' + diagramNumber(distance)});
+      spans.push({from, to, endpoint: 'end', side: 'overrun', text: diagram.dataset[id] + ' ' + diagramNumber(distance)});
     }
   }
   if (type === 'line' || (type === 'holes' && layout === 'row')) {
@@ -985,7 +987,7 @@ function primitiveDimensions(type, inputs, fields, moves) {
     const angle = (Number.isFinite(n('angle')) ? n('angle') : 0) * Math.PI / 180;
     const polar = (r, theta) => [x + r * Math.cos(theta), y + r * Math.sin(theta)];
     const edge = polar(n('radius'), type === 'circle' ? Math.PI / 5 : angle);
-    spans.push({from: anchor, to: edge, side: 'right', endpoint: true, text: label('radius') + ' ' + diagramNumber(n('radius'))});
+    spans.push({from: anchor, to: edge, side: facing ? 'left' : 'right', endpoint: true, text: label('radius') + ' ' + diagramNumber(n('radius'))});
     if (type === 'arc') {
       points[0].side = 'left';
       const sweep = n('sweep') * Math.PI / 180;
@@ -1023,7 +1025,7 @@ function primitiveDimensions(type, inputs, fields, moves) {
     {z: surface - depth, text: diagram.dataset.floor + ' ' + diagramNumber(surface - depth)}
   ];
   const nominalCircle = type === 'circle' ? {at: anchor, radius: n('radius')} : null;
-  return {points, spans, levels, cutter, holeOutlines, outline, nominalCircle, depth, stepDown, depthLabel: label('depth'), stepLabel: diagram.dataset.step};
+  return {points, spans, levels, cutter, holeOutlines, outline, nominalCircle, facing, depth, stepDown, depthLabel: label('depth'), stepLabel: diagram.dataset.step};
 }
 
 function drawDimensionLabels(group, labels, top, bottom, plotLeft, plotRight) {
@@ -1038,9 +1040,9 @@ function drawDimensionLabels(group, labels, top, bottom, plotLeft, plotRight) {
     const width = Math.min(336, measured || text.length * 6);
     let center = Math.max(12 + width / 2, Math.min(348 - width / 2, x));
     const fitsLeft = side === 'left' && plotLeft >= width + 15;
-    const fitsRight = side === 'right' && 360 - plotRight >= width + 16;
+    const fitsRight = side === 'overrun' || (side === 'right' && 360 - plotRight >= width + 16);
     if (fitsLeft) center = plotLeft - 7 - width / 2;
-    if (fitsRight) center = plotRight + 8 + width / 2;
+    if (fitsRight) center = (side === 'overrun' ? 234 : plotRight + 8) + width / 2;
     const left = center - width / 2 - 4, right = center + width / 2 + 4;
     const upperRow = top - 8;
     let row = fitsLeft || fitsRight ? Math.max(38, y + 4) : above && upperRow >= 34 ? upperRow : bottom + 21;
@@ -1051,7 +1053,7 @@ function drawDimensionLabels(group, labels, top, bottom, plotLeft, plotRight) {
     lastRow = Math.max(lastRow, row);
     const labelEdge = row < y ? row + 4 : row - 12;
     const d = fitsLeft || fitsRight ?
-      `M${x} ${y} H${fitsLeft ? right : left} V${row - 4}` :
+      `M${x} ${y} H${(fitsLeft ? right : left) + (fitsLeft ? 7 : -7)} L${fitsLeft ? right : left} ${row - 4}` :
       `M${x} ${y} V${labelEdge} H${center}`;
     svgNode(group, 'path', {class: 'diagram-leader', d});
     if (!dimension) svgNode(group, 'circle', {cx: x, cy: y, r: 2, class: 'diagram-origin'});
@@ -1098,7 +1100,9 @@ function drawPlanAnnotations(group, project, {points, spans, cutter, holeOutline
     svgNode(group, 'circle', {cx, cy, r: 3.5, class: 'diagram-origin'});
     if (text) labels.unshift({at: [cx, cy], text, side, above: index === 0});
   }
-  return drawDimensionLabels(group, labels, top, bottom + 8, left, right);
+  const ordered = labels.filter(label => label.side === 'overrun').sort((a, b) => a.at[1] - b.at[1]);
+  ordered.push(...labels.filter(label => label.side !== 'overrun'));
+  return drawDimensionLabels(group, ordered, top, bottom + 8, left, right);
 }
 
 function drawElevationAnnotations(group, project, {levels, depth, stepDown, depthLabel, stepLabel}) {
@@ -1165,7 +1169,7 @@ function drawPrimitiveView(view, axes, moves, dimensions) {
   }
   const scale = Math.min((plan ? 178 : 175) / Math.max(high[0] - low[0], 0.001),
     (plan ? 136 : 128) / Math.max(high[1] - low[1], 0.001));
-  const project = ([x, y]) => [(plan ? 164 : 130) + (x - (low[0] + high[0]) / 2) * scale,
+  const project = ([x, y]) => [(plan ? (dimensions.facing ? 134 : 164) : 130) + (x - (low[0] + high[0]) / 2) * scale,
     (plan ? 110 : 104) - (y - (low[1] + high[1]) / 2) * scale];
   const roundedPoint = point => project(point).map(value => value.toFixed(2)).join(' ');
   const paths = {rapid: [], plunge: [], cut: []};
