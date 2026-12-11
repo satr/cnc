@@ -236,3 +236,5 @@ path.diagram-plunge { fill: none; stroke: #cbb5f7; stroke-width: 1.35; }
 #machine-axes input { width: 100%; }
 #machine-message { display: block; }
 #machine-estimate:empty { display: none; }
+.legend-calculated { color: #cbb5f7; }
+.legend-item > .legend-calculated::before { border-top-style: dashed; }

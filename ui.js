@@ -28,7 +28,7 @@ const viewModes = Object.keys(viewNames);
 const axisColors = ['#fa988b', '#a8d690', '#8bc6ff'];
 const toolRotationIds = ['tool-rotation-x', 'tool-rotation-y', 'tool-rotation-z'];
 const fields = ['line-numbers', 'line-descriptions', 'command-set', 'rapid', 'speed', 'mechanics', 'grid-x', 'grid-y', 'grid-z', 'axis-arrows', 'tool', 'show-status', 'machine-enabled', 'machine-mode',
-  'grid-step', 'tool-direction', ...toolRotationIds];
+  'grid-step', 'tool-direction', 'show-programmed-path', 'show-calculated-path', 'show-physics-path', ...toolRotationIds];
 let storage;
 try { storage = globalThis.localStorage; } catch { /* Local storage may be disabled. */ }
 const restored = DdcsSettings.load(storage);
@@ -228,11 +228,32 @@ function createPanel(view, index) {
   });
   return state;
 }
+function previewPaths() {
+  if (!result) return [];
+  const paths = [];
+  if (result.physics && byId('show-physics-path').checked) {
+    paths.push({name: 'physics', samples: result.samples, field: 'table', color: '#ffca79', dash: []});
+  }
+  if (result.calculated && byId('show-calculated-path').checked) {
+    paths.push({name: 'calculated', samples: result.calculated, field: 'table', color: '#cbb5f7', dash: [8, 3]});
+  }
+  if (byId('show-programmed-path').checked) {
+    paths.push({name: 'programmed', samples: result.calculated || result.samples,
+      field: 'command', color: '#8bc6ff', dash: paths.length ? [3, 5] : []});
+  }
+  return paths;
+}
 function rebuild(panel) {
   if (!result) { panel.fit = null; return; }
-  const fields = result.mechanics ? ['table', 'command'] : ['command'];
+  const paths = previewPaths();
   const project = point => DdcsView.project(point, panel.select.value, panel.yaw, panel.pitch);
-  const projected = fields.map(field => result.samples.map(sample => project(sample[field])));
+  const projected = paths.map(({samples, field}) => samples.map(sample => project(sample[field])));
+  const envelope = [];
+  for (const x of [worldLow[0], worldHigh[0]]) {
+    for (const y of [worldLow[1], worldHigh[1]]) {
+      for (const z of [worldLow[2], worldHigh[2]]) envelope.push(project([x, y, z]));
+    }
+  }
   const gridLines = letters.map((letter, axis) => byId('grid-' + letter.toLowerCase()).checked ?
     DdcsView.planeGrid(axis, grid).map(segment => segment.map(project)) : []);
   const worldOrigin = [0, 0, 0];
@@ -242,7 +263,7 @@ function rebuild(panel) {
     return [project(worldOrigin), project(tip)];
   }) : [];
   const low = [Infinity, Infinity], high = [-Infinity, -Infinity];
-  for (const path of [...projected, ...gridLines.flat(), ...arrows]) {
+  for (const path of [...gridLines.flat(), ...arrows, envelope]) {
     for (const point of path) {
       point.forEach((value, i) => {
         low[i] = Math.min(low[i], value);
@@ -274,7 +295,7 @@ function rebuild(panel) {
     });
     return shape;
   });
-  panel.fields = fields;
+  panel.pathsMetadata = paths;
 }
 function drawArrow(ctx, [start, end], axis) {
   const angle = Math.atan2(end[1] - start[1], end[0] - start[0]);
@@ -340,7 +361,7 @@ function drawMetrics(panel, readout) {
       cell.title = String(value);
     });
   });
-  panel.note.textContent = (result.mechanics ? 'Modeled table' : 'Programmed path') +
+  panel.note.textContent = (result.physics ? 'Physics motion' : result.mechanics ? 'Calculated motion' : 'Programmed path') +
     (peaks ? ' · Largest absolute values since start.' : ' · |XYZ| is the vector magnitude.') +
     ' Acceleration estimated over 0.1 s.';
 }
@@ -359,9 +380,13 @@ function drawPathProgress(ctx, points, index, tip) {
   ctx.stroke();
 }
 function updateProgressLegend() {
-  byId('model-legend').hidden = !result?.mechanics || showProgress;
-  byId('command-legend').parentElement.hidden = !result || (showProgress && !result.mechanics);
-  byId('progress-legend').hidden = !result || !showProgress;
+  const paths = previewPaths();
+  const shown = name => paths.some(path => path.name === name) && (!showProgress || paths[0].name !== name);
+  byId('model-legend').hidden = !shown('calculated');
+  byId('physics-legend').hidden = !shown('physics');
+  byId('command-legend').parentElement.hidden = !shown('programmed');
+  byId('command-legend').classList.toggle('dashed', paths.length > 1);
+  byId('progress-legend').hidden = !showProgress || !paths.length;
 }
 function draw(panel) {
   const ctx = panel.canvas.getContext('2d');
@@ -371,7 +396,6 @@ function draw(panel) {
   panel.readings.hidden = panel.metricMode.value === 'hidden';
   if (!panel.fit) return;
   const readout = result.readout(currentTime);
-  const sample = readout.point;
   const line = readout.line;
   panel.command.textContent = line ? 'Line ' + line + ' · ' + result.sourceLines[line - 1] : 'Ready';
   panel.description.textContent = line ? result.lines[line - 1].description : '';
@@ -386,24 +410,26 @@ function draw(panel) {
     ctx.stroke(plane);
   });
   panel.arrows.forEach((segment, axis) => drawArrow(ctx, segment, axis));
-  panel.paths.forEach((shape, index) => {
-    const field = panel.fields[index];
-    const color = field === 'command' ? '#8bc6ff' : '#ffca79';
+  let toolTip;
+  for (let index = panel.paths.length - 1; index >= 0; index--) {
+    const {samples, field, color, dash} = panel.pathsMetadata[index];
+    const tipPoint = DdcsView.atTime(samples, currentTime)[field];
+    const tip = panel.fit(tipPoint);
     ctx.strokeStyle = ctx.fillStyle = color;
-    ctx.lineWidth = 2;
-    ctx.setLineDash(field === 'command' && result.mechanics ? [5,4] : []);
-    const tip = panel.fit(sample[field]);
+    ctx.lineWidth = index === 0 ? 2 : 1.5;
+    ctx.setLineDash(dash);
     if (showProgress && index === 0) {
-      drawPathProgress(ctx, panel.pathPoints[index], readout.index, tip);
+      drawPathProgress(ctx, panel.pathPoints[index], DdcsView.indexAtTime(samples, currentTime), tip);
       ctx.fillStyle = '#fff';
     } else {
-      ctx.stroke(shape);
+      ctx.stroke(panel.paths[index]);
     }
     ctx.beginPath();
-    ctx.arc(...tip, 5, 0, Math.PI * 2);
+    ctx.arc(...tip, index === 0 ? 5 : 3.5, 0, Math.PI * 2);
     ctx.fill();
-  });
-  if (byId('tool').checked) drawTool(ctx, panel, result.mechanics ? sample.table : sample.command);
+    toolTip = tipPoint;
+  }
+  if (byId('tool').checked && toolTip) drawTool(ctx, panel, toolTip);
 }
 const program = byId('program');
 const lineDisplay = byId('program-lines');
@@ -648,6 +674,52 @@ function tick(timestamp) {
   if (currentTime < total) frame = requestAnimationFrame(tick);
   else { pause(); persist(); }
 }
+function presentPreview(preview, machine, mechanics, plannedTime) {
+  result = preview;
+  result.mechanics = mechanics || Boolean(result.physics);
+  result.readout = DdcsView.motionReadout(result.samples, result.mechanics ? 'table' : 'command');
+  result.lines = DdcsModel.programLines(program.value);
+  result.sourceLines = program.value.split(/\r?\n/);
+  worldLow = [Infinity, Infinity, Infinity];
+  worldHigh = [-Infinity, -Infinity, -Infinity];
+  const tracks = result.physics ? [result.samples, result.calculated] : [result.samples];
+  for (const track of tracks) {
+    for (const sample of track) {
+      for (const point of [sample.command, sample.table]) {
+        point.forEach((value, i) => {
+          worldLow[i] = Math.min(worldLow[i], value);
+          worldHigh[i] = Math.max(worldHigh[i], value);
+        });
+      }
+    }
+  }
+  updateGrid();
+  toolHeight = Math.max(0.001, ...worldHigh.map((value, i) => value - worldLow[i])) * 0.12;
+  updateTool();
+  const estimate = result.samples.at(-1).time.toFixed(2);
+  byId('status').textContent = result.physicsPending ? 'Calculated motion available · Running physics simulation…' :
+    result.physicsError ? 'Calculated motion available · ' + result.physicsError :
+    result.physics ? 'Program loaded · Physics simulation' : machine ? 'Program loaded · Machine timing' : 'Program loaded.';
+  if (machine) {
+    byId('machine-estimate').textContent = machine.name + (result.physics ? ' · Drive plan: ' + plannedTime.toFixed(2) + ' s · With 1 s hold: ' : ' · Machine estimate: ') + estimate +
+      ' s · Ideal programmed time: ' + result.nominalDuration.toFixed(2) + ' s.';
+  }
+  const count = result.reversals.length;
+  byId('summary').textContent = count + (count === 1 ? ' axis reversal.' : ' axis reversals.') + (result.mechanics ? ' Peak paired position error ' +
+    result.maximumError.toFixed(3) + ' mm. Endpoint error (table minus programmed) ' +
+    result.endpointError.map((value, i) => letters[i] + ' ' + value.toFixed(3)).join(', ') + ' mm.' : '');
+  byId('reversals').textContent = result.reversals.map(event =>
+    'Line ' + event.line + ' · ' + event.axis + ' · ' + event.time.toFixed(3) + ' s').join('\n');
+}
+function displayPreviewAt(time) {
+  byId('export').disabled = !result;
+  const total = result?.samples.at(-1).time ?? 0;
+  updateProgressLegend();
+  byId('timeline').max = total;
+  for (const id of ['timeline', 'play', 'restart', 'finish']) byId(id).disabled = total === 0;
+  panels.forEach(rebuild);
+  seek(Number.isFinite(time) ? Math.min(total, Math.max(0, time)) : total);
+}
 async function run(event, time) {
   event?.preventDefault();
   const request = ++previewRequest;
@@ -673,52 +745,30 @@ async function run(event, time) {
       rapid: DdcsSettings.decimal(byId('rapid').value)
     });
     const plannedTime = preview.samples.at(-1).time;
+    if (machine || mechanics) preview.calculated = preview.samples;
     if (physical) {
-      byId('status').textContent = 'Running physics simulation…';
-      for (const id of ['timeline', 'play', 'restart', 'finish', 'export']) byId(id).disabled = true;
-      const engine = await CncPhysics.loadEngine();
-      if (request !== previewRequest) return;
-      const limits = CncMachine.names.map(axis => CncMachine.axisLimits(machine.axes[axis]));
-      const samples = await CncPhysics.simulate(engine, preview.samples, machine, limits, DdcsView.atTime, gap, preload,
-        {cancelled: () => request !== previewRequest});
-      if (request !== previewRequest || !samples) return;
-      preview.samples = samples;
-      preview.maximumError = samples.reduce((peak, sample) => Math.max(peak,
-        Math.hypot(...sample.table.map((value, i) => value - sample.command[i]))), 0);
-      const final = samples.at(-1);
-      preview.endpointError = final.table.map((value, i) => value - final.command[i]);
-    }
-    result = preview;
-    result.mechanics = mechanics || Boolean(physical);
-    result.readout = DdcsView.motionReadout(result.samples, result.mechanics ? 'table' : 'command');
-    result.lines = DdcsModel.programLines(program.value);
-    result.sourceLines = program.value.split(/\r?\n/);
-    worldLow = [Infinity, Infinity, Infinity];
-    worldHigh = [-Infinity, -Infinity, -Infinity];
-    for (const sample of result.samples) {
-      for (const point of [sample.command, sample.table]) {
-        point.forEach((value, i) => {
-          worldLow[i] = Math.min(worldLow[i], value);
-          worldHigh[i] = Math.max(worldHigh[i], value);
-        });
+      presentPreview({...preview, physicsPending: true}, machine, mechanics, plannedTime);
+      displayPreviewAt(time);
+      try {
+        const engine = await CncPhysics.loadEngine();
+        if (request !== previewRequest) return;
+        const limits = CncMachine.names.map(axis => CncMachine.axisLimits(machine.axes[axis]));
+        const samples = await CncPhysics.simulate(engine, preview.samples, machine, limits, DdcsView.atTime, gap, preload,
+          {cancelled: () => request !== previewRequest});
+        if (request !== previewRequest || !samples) return;
+        preview.physics = true;
+        preview.samples = samples;
+        preview.maximumError = samples.reduce((peak, sample) => Math.max(peak,
+          Math.hypot(...sample.table.map((value, i) => value - sample.command[i]))), 0);
+        const final = samples.at(-1);
+        preview.endpointError = final.table.map((value, i) => value - final.command[i]);
+      } catch (error) {
+        if (request !== previewRequest) return;
+        preview.physicsError = error.message;
       }
+      time = currentTime;
     }
-    updateGrid();
-    toolHeight = Math.max(0.001, ...worldHigh.map((value, i) => value - worldLow[i])) * 0.12;
-    updateTool();
-    const estimate = result.samples.at(-1).time.toFixed(2);
-    byId('status').textContent = physical ? 'Program loaded · Physics simulation' :
-      machine ? 'Program loaded · Machine timing' : 'Program loaded.';
-    if (machine) {
-      byId('machine-estimate').textContent = machine.name + (physical ? ' · Drive plan: ' + plannedTime.toFixed(2) + ' s · With 1 s hold: ' : ' · Machine estimate: ') + estimate +
-        ' s · Ideal programmed time: ' + result.nominalDuration.toFixed(2) + ' s.';
-    }
-    const count = result.reversals.length;
-    byId('summary').textContent = count + (count === 1 ? ' axis reversal.' : ' axis reversals.') + (result.mechanics ? ' Peak paired position error ' +
-      result.maximumError.toFixed(3) + ' mm. Endpoint error (table minus programmed) ' +
-      result.endpointError.map((value, i) => letters[i] + ' ' + value.toFixed(3)).join(', ') + ' mm.' : '');
-    byId('reversals').textContent = result.reversals.map(event =>
-      'Line ' + event.line + ' · ' + event.axis + ' · ' + event.time.toFixed(3) + ' s').join('\n');
+    presentPreview(preview, machine, mechanics, plannedTime);
   } catch (error) {
     if (request !== previewRequest) return;
     result = undefined;
@@ -728,14 +778,7 @@ async function run(event, time) {
     byId('summary').textContent = '';
     byId('reversals').textContent = '';
   }
-  byId('export').disabled = !result;
-  const total = result?.samples.at(-1).time ?? 0;
-  updateProgressLegend();
-  byId('command-legend').classList.toggle('dashed', Boolean(result?.mechanics));
-  byId('timeline').max = total;
-  for (const id of ['timeline', 'play', 'restart', 'finish']) byId(id).disabled = total === 0;
-  panels.forEach(rebuild);
-  seek(Number.isFinite(time) ? Math.min(total, Math.max(0, time)) : total);
+  displayPreviewAt(time);
   if (event && result && compact.matches) byId('workspace').scrollIntoView();
   persist();
 }
@@ -764,6 +807,7 @@ byId('overlays').addEventListener('change', event => {
   }
   updateGrid();
   updateTool();
+  updateProgressLegend();
   panels.forEach(rebuild);
   panels.forEach(draw);
   persist();

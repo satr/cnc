@@ -4,14 +4,14 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>CNC Toolpath Simulator</title>
-  <link rel="stylesheet" href="style.css?v=machine-profiles">
+  <link rel="stylesheet" href="style.css?v=path-comparison">
   <script defer src="model.js?v=machine-profiles"></script>
-  <script defer src="view.js?v=path-progress"></script>
+  <script defer src="view.js?v=path-comparison"></script>
   <script defer src="settings.js"></script>
   <script defer src="primitives.js?v=cut-direction"></script>
   <script defer src="machine.js?v=machine-profiles"></script>
-  <script defer src="physics.js?v=physics-simulation"></script>
-  <script defer src="ui.js?v=physics-simulation"></script>
+  <script defer src="physics.js?v=path-comparison"></script>
+  <script defer src="ui.js?v=path-comparison"></script>
 </head>
 <body>
   <main>
@@ -23,8 +23,9 @@
         <p id="status" role="status"></p>
       </div>
       <div class="legend" aria-label="Toolpath legend">
-        <div class="legend-item"><span id="command-legend" class="legend-command">Programmed path</span><span data-help="The path commanded by the NC program. The blue line is dashed when the backlash model is enabled."></span></div>
-        <div id="model-legend" class="legend-item" hidden><span class="legend-model">Modeled table path</span><span data-help="The predicted table motion from backlash, physics simulation, or both. The amber line shows a simulation, with no position measurements from the machine."></span></div>
+        <div class="legend-item"><span id="command-legend" class="legend-command">Programmed path</span><span data-help="The path commanded by the NC program. Compare it with calculated and physics-based motion on the same timeline."></span></div>
+        <div id="model-legend" class="legend-item" hidden><span class="legend-calculated">Calculated motion</span><span data-help="The analytical drive and backlash result before applying the physics engine."></span></div>
+        <div id="physics-legend" class="legend-item" hidden><span class="legend-model">Physics motion</span><span data-help="The motion predicted by the physics engine, with backlash if enabled."></span></div>
         <div id="progress-legend" class="progress-legend" hidden>
           <div class="legend-item"><span class="legend-traveled">Traveled</span></div>
           <div class="legend-item"><span class="legend-remaining">Remaining</span></div>
@@ -47,6 +48,9 @@
         <label><input id="grid-y" type="checkbox"> Y=0</label>
         <label><input id="grid-z" type="checkbox"> Z=0</label>
         <label><input id="axis-arrows" type="checkbox" checked> Axis arrows</label>
+        <label><input id="show-programmed-path" type="checkbox" checked> Programmed path</label>
+        <label><input id="show-calculated-path" type="checkbox" checked> Calculated motion</label>
+        <label><input id="show-physics-path" type="checkbox" checked> Physics motion</label>
         <label><input id="show-status" type="checkbox" checked> Show status</label>
         <label><input id="tool" type="checkbox"> Tool cone</label>
         <label>Grid step (mm) <input id="grid-step" type="text" inputmode="decimal" placeholder="Auto"></label>

@@ -39,3 +39,7 @@ In **Simulation**, select **Physics simulation** and apply the saved profile to 
 Enter the datasheet motor torque in N·m and use the experimentally observed acceleration or an appropriate lower limit. Holding torque is a stationary specification. The model uses a constant available torque and does not predict missed steps, electrical behavior, or torque drop at higher speed. The axis speed field is in mm/s.
 
 The optional mode fetches the official Apache-2.0 Rapier browser module (version 0.21.0) from jsDelivr and checks its SHA-384 digest. It does not send any program or machine-profile data to the CDN. Drive timing and ordinary playback work without that download. [Rapier package](https://www.npmjs.com/package/@dimforge/rapier3d-compat/v/0.21.0)
+
+## Compare paths
+
+The analytical preview is available while physics is calculating. In **View overlays**, show or hide **Programmed path**, **Calculated motion**, and **Physics motion** independently. Calculated motion follows the analytical drive plan with optional backlash. Physics motion shows the simulated response to the same plan. Both use the shared timeline. If the physics preview is unavailable or exceeds its calculation limit, the analytical preview stays usable.

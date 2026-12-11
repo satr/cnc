@@ -125,7 +125,7 @@
     });
   }
 
-  const view = {project, atTime, motionReadout, gridBounds, planeGrid, toolRim};
+  const view = {project, atTime, indexAtTime, motionReadout, gridBounds, planeGrid, toolRim};
   if (typeof module !== 'undefined') module.exports = view;
   else globalThis.DdcsView = view;
 }());
