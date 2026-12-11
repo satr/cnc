@@ -8,6 +8,8 @@
     field('depth', 'Total depth', '1'), field('stepDown', 'Maximum depth per pass', '0.5'),
     field('feed', 'Cut feed (mm/min)', '100'), field('plunge', 'Plunge feed (mm/min)', '40')
   ];
+  const parallelDirection = field('facingMethod', 'Cut direction', 'Zigzag', ['Zigzag', 'Climb', 'Conventional']);
+  const spindleRotation = field('facingRotation', 'Spindle rotation from +Z', 'Clockwise', ['Clockwise', 'Counterclockwise']);
   const fill = [
     field('mode', 'Operation', 'perimeter', ['perimeter', 'pocket', 'facing']),
     field('tool', 'Tool diameter', '3'), field('width', 'Perimeter cut width', '3'),
@@ -16,8 +18,8 @@
     field('overrunAlong', 'Along-pass overrun (mm)', '1.5'),
     field('overrunAcross', 'Across-pass overrun (mm)', '0'),
     field('facingAngle', 'Pass direction (°)', '0'),
-    field('facingMethod', 'Cut direction', 'Zigzag', ['Zigzag', 'Climb', 'Conventional']),
-    field('facingRotation', 'Spindle rotation from +Z', 'Clockwise', ['Clockwise', 'Counterclockwise'])
+    parallelDirection, spindleRotation,
+    field('contourMethod', 'Cut direction', 'Original', ['Original', 'Climb', 'Conventional'])
   ];
   const curve = [
     field('radius', 'Radius', '10'), field('angle', 'Start angle (°)', '0'),
@@ -29,7 +31,12 @@
     rectangle: {label: 'Rectangle', fields: [...xy, field('w', 'Rectangle width', '30'), field('h', 'Rectangle height', '20'), ...fill, ...cut]},
     circle: {label: 'Circle', fields: [...xy, curve[0], curve[3], ...fill, ...cut]},
     arc: {label: 'Arc', fields: [...xy, ...curve, field('arcOutput', 'Arc output', 'segments', ['segments', 'native XY']), ...cut]},
-    line: {label: 'Line', fields: [...xy, field('endX', 'End X', '20'), field('endY', 'End Y', '0'), ...cut]},
+    line: {label: 'Line', fields: [
+      ...xy, field('endX', 'End X', '20'), field('endY', 'End Y', '0'),
+      field('lineMode', 'Operation', 'Single pass', ['Single pass', 'Wide cut']),
+      field('tool', 'Tool diameter', '3'), field('width', 'Cut width', '6'),
+      field('stepOver', 'Maximum stepover', '1'), parallelDirection, spindleRotation, ...cut
+    ]},
     holes: {label: 'Holes', fields: [
       field('holeMethod', 'Method', 'drill', ['drill', 'helical']),
       field('layout', 'Layout', 'single', ['single', 'row', 'circle', 'corners']), ...xy,
@@ -119,6 +126,38 @@
     function rectangle(left, bottom, right, top) {
       return [[left, bottom], [right, bottom], [right, top], [left, top], [left, bottom]];
     }
+    function reverseForStockOnLeft(method) {
+      // For clockwise rotation, climb feed keeps the uncut stock on the right.
+      return (method === 'Climb') === (input.facingRotation !== 'Counterclockwise');
+    }
+
+    function parallelPaths(rows) {
+      const method = input.facingMethod || 'Zigzag';
+      const zigzag = method === 'Zigzag';
+      const reverse = reverseForStockOnLeft(method);
+      const directed = rows.map((row, i) => (zigzag ? i % 2 !== 0 : reverse) ? row.reverse() : row);
+      return zigzag ? [directed.flat()] : directed;
+    }
+
+    function linePaths() {
+      const end = [number('endX'), number('endY')];
+      if (input.lineMode !== 'Wide cut') return [[[x, y], end]];
+      const tool = number('tool', true), width = number('width', true), step = number('stepOver', true);
+      if (width <= tool) throw new Error('Wide cut width must be greater than the tool diameter.');
+      if (step > tool) throw new Error('Stepover must not exceed the tool diameter.');
+      const dx = end[0] - x, dy = end[1] - y, length = Math.hypot(dx, dy);
+      if (!length) throw new Error('The line must have different start and end points.');
+      const span = width - tool;
+      const count = Math.ceil(span / step);
+      limit(2 * (count + 1));
+      const rows = Array.from({length: count + 1}, (_, i) => {
+        const offset = -span / 2 + span * i / count;
+        const ox = -dy / length * offset, oy = dx / length * offset;
+        return [[x + ox, y + oy], [end[0] + ox, end[1] + oy]];
+      });
+      return parallelPaths(rows);
+    }
+
     function facingPaths(step) {
       const along = number('overrunAlong'), across = number('overrunAcross');
       if (along < 0 || across < 0) throw new Error('Facing overruns must be nonnegative.');
@@ -158,18 +197,12 @@
       }
       const count = Math.ceil((high - low + 2 * across) / step);
       limit(2 * (count + 1));
-      const method = input.facingMethod || 'Zigzag';
-      const zigzag = method === 'Zigzag';
-      const clockwise = input.facingRotation !== 'Counterclockwise';
-      // Rows advance toward +v, putting uncut stock to the left of the +u feed.
-      const reverse = (method === 'Climb') === clockwise;
       const rows = Array.from({length: count + 1}, (_, i) => {
         const v = low - across + (high - low + 2 * across) * i / count;
         const [left, right] = limits(v);
-        const row = [toWorld(left - along, v), toWorld(right + along, v)];
-        return (zigzag ? i % 2 !== 0 : reverse) ? row.reverse() : row;
+        return [toWorld(left - along, v), toWorld(right + along, v)];
       });
-      return zigzag ? [rows.flat()] : rows;
+      return parallelPaths(rows);
     }
 
     function fillPaths() {
@@ -181,6 +214,8 @@
       if (step > tool) throw new Error('Stepover must not exceed the tool diameter.');
       if (band < tool) throw new Error('Perimeter cut width must be at least the tool diameter.');
       if (mode === 'facing') return facingPaths(step);
+      const method = input.contourMethod || 'Original';
+      const reverse = !singlePass && method !== 'Original' && reverseForStockOnLeft(method);
       if (type === 'rectangle') {
         const w = number('w', true), h = number('h', true);
         const outer = mode === 'pocket' ? tool / 2 : (tool - band) / 2;
@@ -190,7 +225,8 @@
         limit(count);
         return Array.from({length: count + 1}, (_, i) => {
           const inset = count ? outer + (inner - outer) * i / count : outer;
-          return rectangle(x + inset, y + inset, x + w - inset, y + h - inset);
+          const loop = rectangle(x + inset, y + inset, x + w - inset, y + h - inset);
+          return reverse ? loop.reverse() : loop;
         });
       }
       const radius = number('radius', true);
@@ -202,7 +238,7 @@
       let points = 0;
       return Array.from({length: count + 1}, (_, i) => {
         const r = count ? outer - (outer - inner) * i / count : outer;
-        const ring = r > 0 ? curved(r, 0, 2 * Math.PI) : [[x, y]];
+        const ring = r > 0 ? curved(r, 0, (reverse ? -2 : 2) * Math.PI) : [[x, y]];
         points += ring.length;
         limit(points);
         return ring;
@@ -275,7 +311,7 @@
     let paths;
     let arc;
     if (type === 'rectangle' || type === 'circle') paths = fillPaths();
-    if (type === 'line') paths = [[[x, y], [number('endX'), number('endY')]]];
+    if (type === 'line') paths = linePaths();
     if (type === 'arc') {
       const radius = number('radius', true), sweep = number('sweep');
       if (!sweep || Math.abs(sweep) > 360) throw new Error('Arc sweep must be nonzero and at most 360°.');

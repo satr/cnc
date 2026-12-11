@@ -17,3 +17,7 @@ For a perimeter one cutter diameter wide, turn off **Retract between passes** to
 **Insert into program** adds the operation near the cursor. Enable **As program** to replace the editor contents with the start template, operation and end template. **Undo** restores the previous text. Use **Program start** and **Program end** to customize templates for each command set.
 
 [Documentation index](../README.md)
+
+**Climb** and **Conventional** are also available for pockets and wider perimeters. The contours run from outside toward the center, with the remaining material assumed to be on the center side. The first full-width cut can engage both sides of the tool.
+
+For **Line**, choose **Wide cut** to sweep a band centered on the line. Set its cut width, tool diameter and stepover, then choose **Zigzag**, **Climb** or **Conventional**. The cut width must be greater than the tool diameter.

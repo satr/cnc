@@ -885,6 +885,8 @@ const primitiveHelp = {
   tool: 'Cutter diameter in mm. It determines the tool-center offsets for wider perimeters and pockets. It also limits the stepover.',
   overrunAlong: 'Extra distance the tool center travels beyond each end of a facing pass, in mm.',
   overrunAcross: 'Extra distance the tool center travels past both outer edges, measured across the facing passes.',
+  lineMode: 'Single pass follows the line. Wide cut sweeps a band centered on the line using parallel passes.',
+  contourMethod: 'Climb and Conventional choose the direction around each contour, with uncut material assumed toward the center as the passes move inward. Original keeps the original path direction.',
   facingMethod: 'Zigzag alternates feed direction. Climb and Conventional cut each row in one direction and return at Clearance Z. The spindle rotation sets which direction each uses.',
   facingRotation: 'Assumed cutter rotation viewed from +Z toward the work. It changes the planned feed direction without adding spindle commands.',
   facingAngle: 'Direction of parallel facing passes. At 0° they run along X. Positive angles turn toward +Y.',
@@ -1271,19 +1273,27 @@ function updatePrimitiveFields() {
       field.querySelector('.info > span').textContent = coordinateHelp(type, values.layout, id);
     }
     const drilling = type === 'holes' && values.holeMethod !== 'helical';
-    const facingOnly = ['overrunAlong', 'overrunAcross', 'facingAngle', 'facingMethod', 'facingRotation'].includes(id);
-    field.hidden = (id === 'facingRotation' && values.facingMethod === 'Zigzag') || (facingOnly && values.mode !== 'facing') || (id === 'tolerance' && values.mode === 'facing') || (drilling && ['tool', 'holeDiameter', 'tolerance', 'feed'].includes(id)) || (id === 'stepOver' && eligible) || (id === 'width' && values.mode !== 'perimeter') ||
+    const facingOnly = ['overrunAlong', 'overrunAcross', 'facingAngle'].includes(id);
+    const wideLine = type === 'line' && values.lineMode === 'Wide cut';
+    const parallel = values.mode === 'facing' || wideLine;
+    const contour = !eligible && (values.mode === 'pocket' || values.mode === 'perimeter') &&
+      (type === 'circle' || type === 'rectangle');
+    const showRotation = parallel ? values.facingMethod !== 'Zigzag' :
+      contour && values.contourMethod !== 'Original';
+    field.hidden = (id === 'facingRotation' && !showRotation) ||
+      (id === 'facingMethod' && !parallel) || (id === 'contourMethod' && !contour) ||
+      (type === 'line' && !wideLine && ['tool', 'stepOver', 'width'].includes(id)) || (facingOnly && values.mode !== 'facing') || (id === 'tolerance' && values.mode === 'facing') || (drilling && ['tool', 'holeDiameter', 'tolerance', 'feed'].includes(id)) || (id === 'stepOver' && eligible) || (id === 'width' && values.mode !== 'perimeter' && !wideLine) ||
       (type === 'holes' && Object.hasOwn(layoutFields, id) && !layoutFields[id].includes(values.layout)) ||
       (id === 'arcOutput' && byId('command-set').value === 'ddcs');
   }
   schedulePrimitiveDiagram();
 }
 const primitiveGroups = [
-  {title: 'Operation', ids: ['mode', 'holeMethod', 'layout']},
+  {title: 'Operation', ids: ['mode', 'lineMode', 'holeMethod', 'layout']},
   {title: 'Geometry', ids: ['x', 'y', 'endX', 'endY', 'w', 'h', 'radius', 'angle', 'sweep', 'count', 'holeDiameter']},
   {title: 'Depth and clearance', ids: ['surface', 'clearance', 'depth', 'stepDown', 'retractBetween']},
   {title: 'Tool and feeds', ids: ['tool', 'feed', 'plunge']},
-  {title: 'Toolpath', ids: ['width', 'stepOver', 'facingAngle', 'facingMethod', 'facingRotation', 'overrunAlong', 'overrunAcross', 'arcOutput', 'tolerance']}
+  {title: 'Toolpath', ids: ['width', 'stepOver', 'facingAngle', 'facingMethod', 'contourMethod', 'facingRotation', 'overrunAlong', 'overrunAcross', 'arcOutput', 'tolerance']}
 ];
 
 function renderPrimitive() {
