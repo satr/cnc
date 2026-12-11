@@ -31,7 +31,8 @@
     const duration = samples.at(-1).time;
     if (duration === 0) return samples;
     const steps = Math.ceil((duration + 1) / dt);
-    if (steps > 600000) throw new Error('The physics simulation preview is too long. Use Drive timing for this program.');
+    if (!Number.isSafeInteger(steps)) throw new Error('Physics simulation duration exceeds numeric range.');
+    const sampleEvery = Math.max(8, Math.ceil(steps / 75000));
     const angularFrequency = 2 * Math.PI * 6;
     const start = samples[0].command;
     const bias = gap.map((value, i) => value * preload[i] / 2);
@@ -48,9 +49,10 @@
       });
       const output = [{time: 0, line: 0, command: start.slice(), table: start.slice()}];
       let table = start.slice();
+      let peakError = 0;
+      let previous = samples[0];
       for (let step = 1; step <= steps; step++) {
         const time = step * dt;
-        const previous = atTime(samples, time - dt);
         const reference = atTime(samples, time);
         for (const [i, body] of bodies.entries()) {
           const axis = axes[i];
@@ -75,14 +77,20 @@
           const motor = value + bias[i];
           return Math.max(motor - gap[i] / 2, Math.min(motor + gap[i] / 2, table[i]));
         });
-        if (step % 8 === 0 || step === steps) {
+        peakError = Math.max(peakError, Math.hypot(
+          table[0] - reference.command[0], table[1] - reference.command[1], table[2] - reference.command[2]));
+        if (step % sampleEvery === 0 || step === steps) {
           output.push({time, line: reference.line, command: reference.command, table});
         }
-        if (step % 2400 === 0) {
+        previous = reference;
+        if (step % 480 === 0 && step < steps) {
+          if (options.cancelled?.()) return null;
+          options.onProgress?.(output, step / steps, peakError);
           await new Promise(resolve => setTimeout(resolve, 0));
           if (options.cancelled?.()) return null;
         }
       }
+      options.onProgress?.(output, 1, peakError);
       return output;
     } finally {
       world.free();

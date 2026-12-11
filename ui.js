@@ -231,8 +231,10 @@ function createPanel(view, index) {
 function previewPaths() {
   if (!result) return [];
   const paths = [];
-  if (result.physics && byId('show-physics-path').checked) {
-    paths.push({name: 'physics', samples: result.samples, field: 'table', color: '#ffca79', dash: []});
+  const physicalTrack = result.physics ? result.samples : result.physicsPartial;
+  if (physicalTrack?.length > 1 && byId('show-physics-path').checked) {
+    paths.push({name: 'physics', samples: physicalTrack, field: 'table', color: '#ffca79', dash: [],
+      partial: !result.physics});
   }
   if (result.calculated && byId('show-calculated-path').checked) {
     paths.push({name: 'calculated', samples: result.calculated, field: 'table', color: '#cbb5f7', dash: [8, 3]});
@@ -381,12 +383,13 @@ function drawPathProgress(ctx, points, index, tip) {
 }
 function updateProgressLegend() {
   const paths = previewPaths();
-  const shown = name => paths.some(path => path.name === name) && (!showProgress || paths[0].name !== name);
+  const progressPath = paths.find(path => !path.partial);
+  const shown = name => paths.some(path => path.name === name) && (!showProgress || progressPath?.name !== name);
   byId('model-legend').hidden = !shown('calculated');
   byId('physics-legend').hidden = !shown('physics');
   byId('command-legend').parentElement.hidden = !shown('programmed');
   byId('command-legend').classList.toggle('dashed', paths.length > 1);
-  byId('progress-legend').hidden = !showProgress || !paths.length;
+  byId('progress-legend').hidden = !showProgress || !progressPath;
 }
 function draw(panel) {
   const ctx = panel.canvas.getContext('2d');
@@ -411,17 +414,25 @@ function draw(panel) {
   });
   panel.arrows.forEach((segment, axis) => drawArrow(ctx, segment, axis));
   let toolTip;
+  const progressIndex = panel.pathsMetadata.findIndex(path => !path.partial);
   for (let index = panel.paths.length - 1; index >= 0; index--) {
-    const {samples, field, color, dash} = panel.pathsMetadata[index];
+    const {samples, field, color, dash, partial} = panel.pathsMetadata[index];
+    if (partial) {
+      ctx.strokeStyle = color;
+      ctx.lineWidth = 2;
+      ctx.setLineDash([]);
+      ctx.stroke(panel.paths[index]);
+      if (currentTime > samples.at(-1).time) continue;
+    }
     const tipPoint = DdcsView.atTime(samples, currentTime)[field];
     const tip = panel.fit(tipPoint);
     ctx.strokeStyle = ctx.fillStyle = color;
     ctx.lineWidth = index === 0 ? 2 : 1.5;
     ctx.setLineDash(dash);
-    if (showProgress && index === 0) {
+    if (showProgress && index === progressIndex) {
       drawPathProgress(ctx, panel.pathPoints[index], DdcsView.indexAtTime(samples, currentTime), tip);
       ctx.fillStyle = '#fff';
-    } else {
+    } else if (!partial) {
       ctx.stroke(panel.paths[index]);
     }
     ctx.beginPath();
@@ -753,13 +764,26 @@ async function run(event, time) {
         const engine = await CncPhysics.loadEngine();
         if (request !== previewRequest) return;
         const limits = CncMachine.names.map(axis => CncMachine.axisLimits(machine.axes[axis]));
-        const samples = await CncPhysics.simulate(engine, preview.samples, machine, limits, DdcsView.atTime, gap, preload,
-          {cancelled: () => request !== previewRequest});
+        let updatedAt = -Infinity;
+        let peakError = 0;
+        const samples = await CncPhysics.simulate(engine, preview.samples, machine, limits, DdcsView.atTime, gap, preload, {
+          cancelled: () => request !== previewRequest,
+          onProgress: (partial, fraction, peak) => {
+            peakError = peak;
+            const now = performance.now();
+            if (request !== previewRequest || fraction === 1 || now - updatedAt < 400) return;
+            updatedAt = now;
+            result.physicsPartial = partial.slice();
+            byId('status').textContent = 'Physics simulation · ' + Math.floor(fraction * 100) + '% calculated';
+            updateProgressLegend();
+            panels.forEach(rebuild);
+            seek(currentTime);
+          }
+        });
         if (request !== previewRequest || !samples) return;
         preview.physics = true;
         preview.samples = samples;
-        preview.maximumError = samples.reduce((peak, sample) => Math.max(peak,
-          Math.hypot(...sample.table.map((value, i) => value - sample.command[i]))), 0);
+        preview.maximumError = peakError;
         const final = samples.at(-1);
         preview.endpointError = final.table.map((value, i) => value - final.command[i]);
       } catch (error) {
