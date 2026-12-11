@@ -708,7 +708,7 @@ function presentPreview(preview, machine, mechanics, plannedTime) {
   toolHeight = Math.max(0.001, ...worldHigh.map((value, i) => value - worldLow[i])) * 0.12;
   updateTool();
   const estimate = result.samples.at(-1).time.toFixed(2);
-  byId('status').textContent = result.physicsPending ? 'Calculated motion available · Running physics simulation…' :
+  byId('status').textContent = result.physicsPending ? 'Running physics simulation…' :
     result.physicsError ? 'Calculated motion available · ' + result.physicsError :
     result.physics ? 'Program loaded · Physics simulation' : machine ? 'Program loaded · Machine timing' : 'Program loaded.';
   if (machine) {
@@ -825,7 +825,19 @@ function scrub(time) {
 byId('restart').addEventListener('click', () => scrub(0));
 byId('finish').addEventListener('click', () => scrub(result.samples.at(-1).time));
 byId('timeline').addEventListener('input', event => scrub(event.target.valueAsNumber));
+const pathOverlayIds = ['show-programmed-path', 'show-calculated-path', 'show-physics-path'];
+function startPhysicsWhenShownAlone() {
+  const [programmed, calculated, physics] = pathOverlayIds.map(id => byId(id).checked);
+  if (!physics || programmed || calculated || result?.physics || result?.physicsPending || !result) return false;
+  byId('machine-mode').value = 'physics';
+  byId('machine-enabled').checked = true;
+  persist();
+  run(undefined, currentTime);
+  return true;
+}
+
 byId('overlays').addEventListener('change', event => {
+  if (pathOverlayIds.includes(event.target.id) && startPhysicsWhenShownAlone()) return;
   if (event.target === byId('show-status') && event.target.checked) {
     for (const panel of panels) panel.metricMode.value = panel.visibleMetricMode;
   }
