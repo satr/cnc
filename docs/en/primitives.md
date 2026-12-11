@@ -1,0 +1,19 @@
+# NC primitives
+
+Select a command set and open **NC primitives**. Choose an operation, set its geometry, Z levels and feeds, and inspect the top and side drawings. **Surface Z** is the stock top, **Clearance Z** is the height for rapid travel, and **Total depth** is measured down from the surface. The **Maximum depth per pass** limits each step or lap.
+
+| Primitive | What to set |
+| --- | --- |
+| Rectangle | Lower-left corner, width and height |
+| Circle | Center and radius |
+| Arc | Center, radius, start angle and signed sweep |
+| Line | Start and end coordinates |
+| Holes | Single, row, circular or four-corner layout, with drill or helical motion |
+
+Rectangle and circle support **Perimeter**, **Pocket** and **Facing**. In **Facing**, set pass angle, along-pass overrun and across-pass overrun. **Zigzag** alternates directions. **Climb** and **Conventional** use one-way passes with returns at clearance height. Select the spindle rotation as seen from +Z to set the feed direction.
+
+For a perimeter one cutter diameter wide, turn off **Retract between passes** to descend along the contour. A helical hole requires a diameter larger than the cutter and no larger than twice the cutter diameter. Each hole finishes before the next starts.
+
+**Insert into program** adds the operation near the cursor. Enable **As program** to replace the editor contents with the start template, operation and end template. **Undo** restores the previous text. Use **Program start** and **Program end** to customize templates for each command set.
+
+[Documentation index](../README.md)
