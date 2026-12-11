@@ -9,7 +9,7 @@
     if (!engine) {
       engine = (async () => {
         const response = await fetch(rapierURL, {integrity, referrerPolicy: 'no-referrer'});
-        if (!response.ok) throw new Error('Rapier download failed.');
+        if (!response.ok) throw new Error('Physics engine download failed.');
         const url = URL.createObjectURL(new Blob([await response.text()], {type: 'text/javascript'}));
         try {
           const {default: rapier} = await import(url);
@@ -20,7 +20,7 @@
         }
       })().catch(error => {
         engine = undefined;
-        throw new Error('Could not load and verify Rapier. ' + error.message);
+        throw new Error('Could not load and verify the physics engine. ' + error.message);
       });
     }
     return engine;
@@ -31,7 +31,7 @@
     const duration = samples.at(-1).time;
     if (duration === 0) return samples;
     const steps = Math.ceil((duration + 1) / dt);
-    if (steps > 600000) throw new Error('The Rapier preview is too long. Use Drive timing for this program.');
+    if (steps > 600000) throw new Error('The physics simulation preview is too long. Use Drive timing for this program.');
     const angularFrequency = 2 * Math.PI * 6;
     const start = samples[0].command;
     const bias = gap.map((value, i) => value * preload[i] / 2);

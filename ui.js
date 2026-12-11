@@ -674,7 +674,7 @@ async function run(event, time) {
     });
     const plannedTime = preview.samples.at(-1).time;
     if (physical) {
-      byId('status').textContent = 'Calculating Rapier axis dynamics…';
+      byId('status').textContent = 'Running physics simulation…';
       for (const id of ['timeline', 'play', 'restart', 'finish', 'export']) byId(id).disabled = true;
       const engine = await CncPhysics.loadEngine();
       if (request !== previewRequest) return;
@@ -707,7 +707,7 @@ async function run(event, time) {
     toolHeight = Math.max(0.001, ...worldHigh.map((value, i) => value - worldLow[i])) * 0.12;
     updateTool();
     const estimate = result.samples.at(-1).time.toFixed(2);
-    byId('status').textContent = physical ? 'Program loaded · Rapier axis dynamics' :
+    byId('status').textContent = physical ? 'Program loaded · Physics simulation' :
       machine ? 'Program loaded · Machine timing' : 'Program loaded.';
     if (machine) {
       byId('machine-estimate').textContent = machine.name + (physical ? ' · Drive plan: ' + plannedTime.toFixed(2) + ' s · With 1 s hold: ' : ' · Machine estimate: ') + estimate +
