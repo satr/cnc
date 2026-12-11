@@ -1673,30 +1673,64 @@ const layoutView = byId('layout-view');
 const layoutFields = byId('layout-fields');
 const layoutMessage = byId('layout-message');
 const layoutPreview = byId('layout-preview');
-const layoutSettings = {dimensions: {}};
+const layoutHolder = byId('layout-holder');
+const layoutAzimuth = byId('layout-azimuth');
+const layoutElevation = byId('layout-elevation');
+const layoutSettings = {version: 2, dimensions: {}, holders: {}};
+const savedLayout = restored.layoutSettings;
+for (const control of [layoutAzimuth, layoutElevation]) {
+  const saved = savedLayout?.[control.id];
+  if (Number.isFinite(saved)) control.value = saved;
+  layoutSettings[control.id] = Number(control.value);
+}
 for (const [id, {label}] of Object.entries(CncLayouts.layouts)) {
   layoutType.add(new Option(label, id));
-  layoutSettings.dimensions[id] = CncLayouts.dimensions(id, restored.layoutSettings?.dimensions?.[id]);
+  const saved = {...savedLayout?.dimensions?.[id]};
+  if (id === 'sherlineVertical' && !savedLayout?.version) {
+    if (saved.width === 260) delete saved.width;
+    if (saved.depth === 304.8) delete saved.depth;
+  }
+  layoutSettings.dimensions[id] = CncLayouts.dimensions(id, saved);
+  layoutSettings.holders[id] = savedLayout?.holders?.[id] === 'ER16' ? 'ER16' : 'ER11';
 }
-for (const view of Object.keys(CncLayouts.views)) layoutView.add(new Option(view, view));
+for (const view of CncLayouts.viewNames) layoutView.add(new Option(view, view));
 layoutType.value = Object.hasOwn(CncLayouts.layouts, restored.layoutSettings?.type) ?
   restored.layoutSettings.type : 'milling';
-layoutView.value = Object.hasOwn(CncLayouts.views, restored.layoutSettings?.view) ?
+layoutView.value = CncLayouts.viewNames.includes(restored.layoutSettings?.view) ?
   restored.layoutSettings.view : 'Front';
 
 function drawLayout() {
   const {type, view, dimensions} = layoutSettings;
-  const parts = CncLayouts.project(CncLayouts.assembly(type, dimensions[type]), view);
-  const left = Math.min(...parts.map(p => p.x - p.width / 2));
-  const top = Math.min(...parts.map(p => p.y - p.height / 2));
-  const width = Math.max(...parts.map(p => p.x + p.width / 2)) - left;
-  const height = Math.max(...parts.map(p => p.y + p.height / 2)) - top;
+  const assembly = CncLayouts.assembly(type, dimensions[type], layoutSettings.holders[type]);
+  const is3d = view === '3D';
+  const azimuth = layoutSettings[layoutAzimuth.id], elevation = layoutSettings[layoutElevation.id];
+  byId('layout-orbit').hidden = !is3d;
+  const parts = is3d ? CncLayouts.orbit(assembly, azimuth, elevation) : CncLayouts.project(assembly, view);
+  const corners = parts.flatMap(part => part.points ??
+    [[part.x - part.width / 2, part.y - part.height / 2], [part.x + part.width / 2, part.y + part.height / 2]]);
+  const left = Math.min(...corners.map(([x]) => x));
+  const top = Math.min(...corners.map(([, y]) => y));
+  const width = Math.max(...corners.map(([x]) => x)) - left;
+  const height = Math.max(...corners.map(([, y]) => y)) - top;
   const scale = Math.min(350 / width, 204 / height);
   const x = value => 210 + (value - left - width / 2) * scale;
   const y = value => 122 + (value - top - height / 2) * scale;
   layoutPreview.replaceChildren();
   layoutPreview.setAttribute('viewBox', '0 0 420 268');
   layoutPreview.setAttribute('aria-label', CncLayouts.layouts[type].label + ', ' + view.toLowerCase() + ' view');
+  if (is3d) {
+    for (const part of parts) {
+      const points = part.points.map(([u, v]) => x(u) + ',' + y(v)).join(' ');
+      svgNode(layoutPreview, 'polygon', {points, class: part.kind});
+    }
+    for (const [axis, point] of [[26, 0, 0], [0, 26, 0], [0, 0, 26]].entries()) {
+      const [u, v] = CncLayouts.orbitPoint(point, azimuth, elevation);
+      if (Math.hypot(u, v) < 3) continue;
+      svgNode(layoutPreview, 'path', {d: 'M 50 240 L ' + (50 + u) + ' ' + (240 + v)});
+      svgNode(layoutPreview, 'text', {x: 50 + u * 1.28, y: 244 + v * 1.28}, '+' + 'XYZ'[axis]);
+    }
+    return;
+  }
   for (const part of parts) {
     const w = part.width * scale, h = part.height * scale;
     const shape = part.round ? {cx: x(part.x), cy: y(part.y), rx: w / 2, ry: h / 2} :
@@ -1711,6 +1745,10 @@ function drawLayout() {
 
 function showLayoutFields() {
   const {type, dimensions} = layoutSettings;
+  const milling = CncLayouts.modeFor(type) === 'milling';
+  byId('layout-holder-label').hidden = !milling;
+  byId('layout-holder-key').hidden = !milling;
+  layoutHolder.value = layoutSettings.holders[type];
   layoutFields.replaceChildren();
   layoutMessage.textContent = '';
   for (const [key, value] of Object.entries(dimensions[type])) {
@@ -1720,6 +1758,8 @@ function showLayoutFields() {
     input.type = 'text';
     input.inputMode = 'decimal';
     input.value = value;
+    const maximum = CncLayouts.maxDimension(key);
+    input.title = '0.1–' + maximum + ' mm';
     label.append(input);
     layoutFields.append(label);
     input.addEventListener('keydown', event => {
@@ -1727,10 +1767,10 @@ function showLayoutFields() {
     });
     input.addEventListener('input', () => {
       const number = DdcsSettings.decimal(input.value);
-      const valid = Number.isFinite(number) && number >= 0.1 && number <= 10000;
+      const valid = Number.isFinite(number) && number >= 0.1 && number <= maximum;
       input.setAttribute('aria-invalid', String(!valid));
       layoutMessage.textContent = layoutFields.querySelector('[aria-invalid="true"]') ?
-        'Enter dimensions from 0.1 to 10,000 mm. The drawing keeps the last valid value.' : '';
+        'Check the highlighted dimensions. The ER holder projection is limited to 50 mm.' : '';
       if (!valid) return;
       dimensions[type][key] = number;
       drawLayout();
@@ -1751,6 +1791,24 @@ layoutType.addEventListener('change', () => {
 layoutView.addEventListener('change', () => {
   layoutSettings.view = layoutView.value;
   drawLayout();
+});
+layoutHolder.addEventListener('change', () => {
+  layoutSettings.holders[layoutSettings.type] = layoutHolder.value;
+  drawLayout();
+});
+for (const control of [layoutAzimuth, layoutElevation]) {
+  control.addEventListener('input', () => {
+    layoutSettings[control.id] = Number(control.value);
+    drawLayout();
+  });
+}
+byId('layout-orbit-reset').addEventListener('click', () => {
+  for (const control of [layoutAzimuth, layoutElevation]) {
+    control.value = control.defaultValue;
+    layoutSettings[control.id] = Number(control.value);
+  }
+  drawLayout();
+  persist();
 });
 byId('layout-reset').addEventListener('click', () => {
   layoutSettings.dimensions[layoutSettings.type] = CncLayouts.dimensions(layoutSettings.type);

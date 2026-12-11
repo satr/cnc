@@ -1,6 +1,6 @@
 # Machine layouts
 
-Open **Machine layout** and select a configuration. **Front**, **Top**, and **Right** show the same assembly from different directions. The legend identifies the frame, spindle, workpiece, and tool.
+Open **Machine layout** and select a configuration. **Front**, **Top**, **Right**, and **3D** show the same assembly from different directions. The legend identifies the frame, spindle, workpiece, and tool.
 
 | Layout | Tool and workpiece arrangement |
 | --- | --- |
@@ -18,5 +18,7 @@ The drawing shows the reference position. Posted NC continues to play in control
 - **Sherline short-bed lathe + 60880** uses the 15-inch bed and a spindle center 1.75 inches above the bed, derived from the published 3.5-inch swing. **Sherline mill-column turning + 60880** is a conversion reference using the same slide. The 60880 is 8 inches long and 0.850 inch thick, 0.225 inch thicker than the standard slide. [Sherline short-bed lathe](https://www.sherline.com/product/40004100-lathe-cnc-ready/) · [Sherline 60880 crosslide](https://www.sherline.com/product/60880-8-lathe-crosslide-manual-table-only/).
 
 The 60880 width uses the standard slide width as an editable assumption. Frame cross-sections, unlisted table thickness, component placement, and conversion clearances are schematic values. Use dimensions from the actual assembly for those fields. Each preset retains its own edits.
+
+**Sherline lathe-bed milling + 60880** and **Sherline mill-column turning + 60880** share the narrow short-bed lathe reference footprint. Edit the base width to match your casting. In milling layouts, choose **ER11** or **ER16** and set the holder projection below the spindle nose, up to 50 mm. The cutter is drawn separately with a fixed illustrative length. In **3D**, use **Azimuth** and **Elevation** to rotate the model.
 
 [Documentation index](../README.md)
