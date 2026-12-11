@@ -4,15 +4,15 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>CNC Toolpath Simulator</title>
-  <link rel="stylesheet" href="style.css?v=machine-kinematics">
-  <script defer src="model.js?v=machine-kinematics"></script>
+  <link rel="stylesheet" href="style.css?v=gang-tool-axes">
+  <script defer src="model.js?v=gang-tool-axes"></script>
   <script defer src="view.js?v=path-comparison"></script>
   <script defer src="settings.js"></script>
   <script defer src="primitives.js?v=cut-direction"></script>
   <script defer src="machine.js?v=machine-profiles"></script>
   <script defer src="physics.js?v=long-physics"></script>
-  <script defer src="layouts.js?v=machine-kinematics"></script>
-  <script defer src="ui.js?v=machine-kinematics"></script>
+  <script defer src="layouts.js?v=gang-tool-axes"></script>
+  <script defer src="ui.js?v=gang-tool-axes"></script>
 </head>
 <body>
   <main>
@@ -40,6 +40,11 @@
             </fieldset>
             <label>Headstock spindle axis <select id="configuration-spindle"></select></label>
             <label>Tool mounting <select id="configuration-mount"></select></label>
+            <label id="configuration-insert-label" hidden>Gang tool tip
+              <select id="configuration-insert">
+                <option value="radial">Toward the column</option><option value="up">Up</option>
+              </select>
+            </label>
             <div id="configuration-signs"></div>
             <p id="configuration-map"></p>
           </div>

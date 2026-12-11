@@ -265,6 +265,6 @@ path.diagram-plunge { fill: none; stroke: #cbb5f7; stroke-width: 1.35; }
 #configuration-figure { margin: 0; min-width: 0; }
 .configuration-fields, #configuration-axes, #configuration-signs:not([hidden]) { display: grid; gap: .5rem; }
 .configuration-fields fieldset { min-width: 0; }
-.configuration-fields label { display: flex; flex-wrap: wrap; align-items: center; gap: .35rem; }
+.configuration-fields label:not([hidden]) { display: flex; flex-wrap: wrap; align-items: center; gap: .35rem; }
 .configuration-fields select { max-width: 100%; }
 #configuration-map { margin: 0; }

@@ -40,6 +40,8 @@ const CncLayouts = (() => {
   };
   const components = {cross: 'Cross slide', bed: 'Saddle on bed', head: 'Moving headstock'};
   const axes = 'XYZ';
+  const programOrder = {verticalMill: [0, 1, 2], horizontalMill: [0, 2, 1],
+    lathe: [0, 2, 1], columnLathe: [1, 0, 2]};
 
   function kinematics(id, settings = {}) {
     const preset = presets[id];
@@ -48,6 +50,7 @@ const CncLayouts = (() => {
       axes: validAxes ? [...settings.axes] : [...axes],
       spindle: typeof settings?.spindle === 'string' && settings.spindle.length === 1 && axes.includes(settings.spindle) ? settings.spindle : preset.spindle,
       mount: ['fixed', ...Object.keys(components)].includes(settings?.mount) ? settings.mount : preset.mount,
+      insertDirection: settings?.insertDirection === 'up' ? 'up' : 'radial',
       input: settings?.input === 'cam' ? 'cam' : 'controller',
       signs: Array.from({length: 3}, (_, axis) => settings?.signs?.[axis] === -1 ? -1 : 1)
     };
@@ -55,13 +58,14 @@ const CncLayouts = (() => {
 
   function programAxes(id, settings) {
     const {axes: drives, signs} = settings;
-    const columnTurning = id === 'columnLathe';
-    const turning = columnTurning || id === 'lathe';
-    const order = id === 'horizontalMill' ? [0, 2, 1] : turning ? [0, columnTurning ? 1 : 2, columnTurning ? 2 : 1] : [0, 1, 2];
-    return {map: order.map(index => axes.indexOf(drives[index])), signs, turning};
+    const turning = id === 'columnLathe' || id === 'lathe';
+    return {map: programOrder[id].map(index => axes.indexOf(drives[index])), signs, turning};
   }
 
   function toolDirection(id, settings) {
+    if (id === 'columnLathe' && (settings.mount === 'cross' || settings.mount === 'bed')) {
+      return settings.insertDirection === 'up' ? '+Z' : '-' + settings.axes[1];
+    }
     return (id === 'horizontalMill' && settings.mount === 'head' ? '+' : '-') + (settings.mount === 'head' || settings.mount === 'fixed' ? settings.spindle : settings.axes[0]);
   }
 

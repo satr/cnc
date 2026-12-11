@@ -1675,6 +1675,7 @@ const configurationType = byId('configuration-type');
 const configurationInput = byId('configuration-input');
 const configurationSpindle = byId('configuration-spindle');
 const configurationMount = byId('configuration-mount');
+const configurationInsert = byId('configuration-insert');
 const configurationSigns = byId('configuration-signs');
 const layoutPreview = byId('layout-preview');
 const legacyTypes = {lathe: 'lathe', sherlineLathe: 'lathe', vertical: 'columnLathe', sherlineVertical: 'columnLathe'};
@@ -1733,6 +1734,8 @@ function showConfiguration() {
   configurationInput.value = profile.input;
   configurationSpindle.value = profile.spindle;
   configurationMount.value = profile.mount;
+  configurationInsert.value = profile.insertDirection;
+  byId('configuration-insert-label').hidden = type !== 'columnLathe' || !['cross', 'bed'].includes(profile.mount);
   componentAxes.forEach((select, index) => { select.value = profile.axes[index]; });
   camSigns.forEach((select, index) => {
     select.value = signs[index];
@@ -1746,8 +1749,11 @@ function showConfiguration() {
     ' CAM Z maps to ' + letters[map[2]] + ', while the spindle points along ' + profile.spindle + '.' : '';
   const stock = turning ? (type === 'lathe' ? 'Workpiece rotates on the fixed headstock.' :
     'Workpiece rotates on the moving headstock.') : 'Workpiece is mounted on the cross slide.';
+  const gang = type === 'columnLathe' ?
+    ' Radial feed: ' + profile.axes[1] + '. Axial feed: ' + profile.axes[2] +
+    '. Gang tool selection: ' + profile.axes[0] + ' in posted NC.' : '';
   byId('configuration-map').textContent = (profile.input === 'cam' ?
-    'CAM ' + mapping + (turning ? ' (X is radius).' : '.') : 'Program uses controller XYZ directly.') + ' ' + stock + spindleNote;
+    'CAM ' + mapping + (turning ? ' (X is radius).' : '.') : 'Program uses controller XYZ directly.') + ' ' + stock + gang + spindleNote;
   drawConfiguration();
 }
 function applyConfiguration() {
@@ -1771,6 +1777,11 @@ configurationSpindle.addEventListener('change', () => {
 });
 configurationMount.addEventListener('change', () => {
   configuration.profiles[configuration.type].mount = configurationMount.value;
+  byId('tool-direction').value = 'configuration';
+  applyConfiguration();
+});
+configurationInsert.addEventListener('change', () => {
+  configuration.profiles[configuration.type].insertDirection = configurationInsert.value;
   byId('tool-direction').value = 'configuration';
   applyConfiguration();
 });
