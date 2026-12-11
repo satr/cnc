@@ -142,7 +142,11 @@ th .info[open] { display:block; }
 .view-metrics td { text-align: right; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .view-metrics select { margin-top: .3rem; }
 .view-metrics small { color: #b7c9db; }
-#primitive-fields { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 8rem), 1fr)); gap: .45rem; margin-top: .5rem; }
+#primitive-fields { display: grid; gap: .7rem; margin-top: .65rem; }
+.primitive-group { min-width: 0; margin: 0; padding: .5rem .65rem .65rem; border: 1px solid #35495b; border-radius: .4rem; }
+.primitive-group legend { padding-inline: .35rem; font-weight: 600; }
+.primitive-group-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 8rem), 1fr)); gap: .5rem; }
+.primitive-group:not(:has(.primitive-field:not([hidden]))) { display: none; }
 #primitive-fields label { display: grid; gap: .2rem; }
 #primitive-fields .primitive-field[hidden] { display: none; }
 #primitive-fields input, #primitive-fields select { box-sizing: border-box; width: 100%; }

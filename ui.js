@@ -1267,6 +1267,14 @@ function updatePrimitiveFields() {
   }
   schedulePrimitiveDiagram();
 }
+const primitiveGroups = [
+  {title: 'Operation', ids: ['mode', 'holeMethod', 'layout']},
+  {title: 'Geometry', ids: ['x', 'y', 'endX', 'endY', 'w', 'h', 'radius', 'angle', 'sweep', 'count', 'holeDiameter']},
+  {title: 'Depth and clearance', ids: ['surface', 'clearance', 'depth', 'stepDown', 'retractBetween']},
+  {title: 'Tool and feeds', ids: ['tool', 'feed', 'plunge']},
+  {title: 'Toolpath', ids: ['width', 'stepOver', 'facingAngle', 'overrunAlong', 'overrunAcross', 'arcOutput', 'tolerance']}
+];
+
 function renderPrimitive() {
   const {template, fields} = DdcsPrimitives.types[primitiveType.value];
   const saved = primitiveSettings[primitiveKey()] || {};
@@ -1275,6 +1283,7 @@ function renderPrimitive() {
   byId('primitive-default').hidden = !template;
   byId('primitive-as-program').disabled = Boolean(template);
   primitiveMessage.textContent = '';
+  const controls = new Map();
   for (const {id, label, value, options} of fields || [{id: 'template', label: 'Template commands', value: template}]) {
     const control = document.createElement(template ? 'textarea' : options ? 'select' : 'input');
     const field = document.createElement('div');
@@ -1296,7 +1305,24 @@ function renderPrimitive() {
     if (options) for (const option of options) control.add(new Option(option, option));
     if (control.type !== 'checkbox') control.value = saved[id] ?? value;
     field.append(wrapper, makeInfo(label, primitiveHelp[id] || ''));
-    primitiveFields.append(field);
+    controls.set(id, field);
+  }
+  if (template) {
+    primitiveFields.append(controls.get('template'));
+  } else {
+    for (const {title, ids} of primitiveGroups) {
+      const members = ids.filter(id => controls.has(id));
+      if (!members.length) continue;
+      const group = document.createElement('fieldset');
+      group.className = 'primitive-group';
+      const legend = document.createElement('legend');
+      legend.textContent = title;
+      const grid = document.createElement('div');
+      grid.className = 'primitive-group-grid';
+      for (const id of members) grid.append(controls.get(id));
+      group.append(legend, grid);
+      primitiveFields.append(group);
+    }
   }
   updatePrimitiveFields();
 }
