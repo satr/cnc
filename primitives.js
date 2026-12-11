@@ -15,7 +15,9 @@
     field('retractBetween', 'Retract between passes', true),
     field('overrunAlong', 'Along-pass overrun (mm)', '1.5'),
     field('overrunAcross', 'Across-pass overrun (mm)', '0'),
-    field('facingAngle', 'Pass direction (°)', '0')
+    field('facingAngle', 'Pass direction (°)', '0'),
+    field('facingMethod', 'Cut direction', 'Zigzag', ['Zigzag', 'Climb', 'Conventional']),
+    field('facingRotation', 'Spindle rotation from +Z', 'Clockwise', ['Clockwise', 'Counterclockwise'])
   ];
   const curve = [
     field('radius', 'Radius', '10'), field('angle', 'Start angle (°)', '0'),
@@ -117,7 +119,7 @@
     function rectangle(left, bottom, right, top) {
       return [[left, bottom], [right, bottom], [right, top], [left, top], [left, bottom]];
     }
-    function facingPath(step) {
+    function facingPaths(step) {
       const along = number('overrunAlong'), across = number('overrunAcross');
       if (along < 0 || across < 0) throw new Error('Facing overruns must be nonnegative.');
       const angle = rad(number('facingAngle') % 360);
@@ -156,12 +158,18 @@
       }
       const count = Math.ceil((high - low + 2 * across) / step);
       limit(2 * (count + 1));
-      return Array.from({length: count + 1}, (_, i) => {
+      const method = input.facingMethod || 'Zigzag';
+      const zigzag = method === 'Zigzag';
+      const clockwise = input.facingRotation !== 'Counterclockwise';
+      // Rows advance toward +v, putting uncut stock to the left of the +u feed.
+      const reverse = (method === 'Climb') === clockwise;
+      const rows = Array.from({length: count + 1}, (_, i) => {
         const v = low - across + (high - low + 2 * across) * i / count;
         const [left, right] = limits(v);
         const row = [toWorld(left - along, v), toWorld(right + along, v)];
-        return i % 2 ? row.reverse() : row;
-      }).flat();
+        return (zigzag ? i % 2 !== 0 : reverse) ? row.reverse() : row;
+      });
+      return zigzag ? [rows.flat()] : rows;
     }
 
     function fillPaths() {
@@ -172,7 +180,7 @@
       const step = singlePass ? tool : number('stepOver', true);
       if (step > tool) throw new Error('Stepover must not exceed the tool diameter.');
       if (band < tool) throw new Error('Perimeter cut width must be at least the tool diameter.');
-      if (mode === 'facing') return [facingPath(step)];
+      if (mode === 'facing') return facingPaths(step);
       if (type === 'rectangle') {
         const w = number('w', true), h = number('h', true);
         const outer = mode === 'pocket' ? tool / 2 : (tool - band) / 2;

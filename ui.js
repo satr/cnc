@@ -885,6 +885,8 @@ const primitiveHelp = {
   tool: 'Cutter diameter in mm. It determines the tool-center offsets for wider perimeters and pockets. It also limits the stepover.',
   overrunAlong: 'Extra distance the tool center travels beyond each end of a facing pass, in mm.',
   overrunAcross: 'Extra distance the tool center travels past both outer edges, measured across the facing passes.',
+  facingMethod: 'Zigzag alternates feed direction. Climb and Conventional cut each row in one direction and return at Clearance Z. The spindle rotation sets which direction each uses.',
+  facingRotation: 'Assumed cutter rotation viewed from +Z toward the work. It changes the planned feed direction without adding spindle commands.',
   facingAngle: 'Direction of parallel facing passes. At 0° they run along X. Positive angles turn toward +Y.',
   width: 'Total width of the band cut along the outline, in mm. It must be at least the tool diameter. A wider band needs multiple paths.',
   stepOver: 'Maximum sideways spacing between neighboring cuts, in mm. Smaller spacing adds more paths. It must be no greater than the tool diameter.',
@@ -958,7 +960,9 @@ function primitiveDimensions(type, inputs, fields, moves) {
     const right = x + n('w'), top = y + n('h');
     if (type === 'rectangle') outline = [anchor, [right, y], [right, top], [x, top], anchor];
     spans.push({from: anchor, to: [right, y], shift: [0, 20], text: label('w') + ' ' + diagramNumber(n('w'))});
-    spans.push({from: [right, y], to: [right, top], shift: [12, 0], side: facing ? undefined : 'right', text: diagram.dataset.height + ' ' + diagramNumber(n('h'))});
+    const dimensionX = facing ? x : right;
+    spans.push({from: [dimensionX, y], to: [dimensionX, top], shift: [facing ? -14 : 12, 0],
+      side: facing ? 'height' : 'right', text: diagram.dataset.height + ' ' + diagramNumber(n('h'))});
   }
   if (facing) {
     const angle = n('facingAngle') * Math.PI / 180;
@@ -1032,6 +1036,13 @@ function drawDimensionLabels(group, labels, top, bottom, plotLeft, plotRight) {
   const occupied = [];
   let lastRow = 0;
   for (const {at: [x, y], text, above, side, dimension} of labels) {
+    if (side === 'height') {
+      const rail = Math.max(12, Math.min(x - 8, plotLeft - 7));
+      svgNode(group, 'path', {class: 'diagram-leader', d: `M${x} ${y} H${rail + 3}`});
+      svgNode(group, 'text', {class: 'diagram-annotation', x: rail, y, 'text-anchor': 'middle',
+        transform: `rotate(-90 ${rail} ${y})`}, text);
+      continue;
+    }
     const label = svgNode(group, 'text', {class: 'diagram-annotation', 'text-anchor': 'middle'}, text);
     let measured;
     try {
@@ -1260,8 +1271,8 @@ function updatePrimitiveFields() {
       field.querySelector('.info > span').textContent = coordinateHelp(type, values.layout, id);
     }
     const drilling = type === 'holes' && values.holeMethod !== 'helical';
-    const facingOnly = ['overrunAlong', 'overrunAcross', 'facingAngle'].includes(id);
-    field.hidden = (facingOnly && values.mode !== 'facing') || (id === 'tolerance' && values.mode === 'facing') || (drilling && ['tool', 'holeDiameter', 'tolerance', 'feed'].includes(id)) || (id === 'stepOver' && eligible) || (id === 'width' && values.mode !== 'perimeter') ||
+    const facingOnly = ['overrunAlong', 'overrunAcross', 'facingAngle', 'facingMethod', 'facingRotation'].includes(id);
+    field.hidden = (id === 'facingRotation' && values.facingMethod === 'Zigzag') || (facingOnly && values.mode !== 'facing') || (id === 'tolerance' && values.mode === 'facing') || (drilling && ['tool', 'holeDiameter', 'tolerance', 'feed'].includes(id)) || (id === 'stepOver' && eligible) || (id === 'width' && values.mode !== 'perimeter') ||
       (type === 'holes' && Object.hasOwn(layoutFields, id) && !layoutFields[id].includes(values.layout)) ||
       (id === 'arcOutput' && byId('command-set').value === 'ddcs');
   }
@@ -1272,7 +1283,7 @@ const primitiveGroups = [
   {title: 'Geometry', ids: ['x', 'y', 'endX', 'endY', 'w', 'h', 'radius', 'angle', 'sweep', 'count', 'holeDiameter']},
   {title: 'Depth and clearance', ids: ['surface', 'clearance', 'depth', 'stepDown', 'retractBetween']},
   {title: 'Tool and feeds', ids: ['tool', 'feed', 'plunge']},
-  {title: 'Toolpath', ids: ['width', 'stepOver', 'facingAngle', 'overrunAlong', 'overrunAcross', 'arcOutput', 'tolerance']}
+  {title: 'Toolpath', ids: ['width', 'stepOver', 'facingAngle', 'facingMethod', 'facingRotation', 'overrunAlong', 'overrunAcross', 'arcOutput', 'tolerance']}
 ];
 
 function renderPrimitive() {
