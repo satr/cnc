@@ -223,3 +223,16 @@ path.diagram-cut { stroke: #8bc6ff; }
 .diagram-plunge { color: #cbb5f7; }
 path.diagram-plunge { fill: none; stroke: #cbb5f7; stroke-width: 1.35; }
 .primitive-diagram-key { flex-wrap: wrap; }
+
+.machine-profile-actions { display: flex; flex-wrap: wrap; align-items: end; gap: .35rem; margin-block: .6rem; }
+.machine-profile-actions button { margin: 0; }
+#machine-panel label { min-width: 0; }
+#machine-panel select, #machine-panel input[type="text"] { box-sizing: border-box; max-width: 100%; }
+#machine-axes { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 14rem), 1fr)); gap: .6rem; margin-top: .65rem; }
+#machine-axes details { min-width: 0; align-self: start; border: 1px solid #35495b; border-radius: .4rem; padding: .5rem; }
+#machine-axes details > div { display: grid; gap: .4rem; margin-top: .5rem; }
+#machine-axes summary { cursor: pointer; }
+#machine-axes label { display: grid; gap: .2rem; }
+#machine-axes input { width: 100%; }
+#machine-message { display: block; }
+#machine-estimate:empty { display: none; }

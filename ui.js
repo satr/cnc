@@ -27,13 +27,21 @@ const compactViewNames = {front:'Front', top:'Top', right:'Right', orbit:'3D'};
 const viewModes = Object.keys(viewNames);
 const axisColors = ['#fa988b', '#a8d690', '#8bc6ff'];
 const toolRotationIds = ['tool-rotation-x', 'tool-rotation-y', 'tool-rotation-z'];
-const fields = ['line-numbers', 'line-descriptions', 'command-set', 'rapid', 'speed', 'mechanics', 'grid-x', 'grid-y', 'grid-z', 'axis-arrows', 'tool', 'show-status',
+const fields = ['line-numbers', 'line-descriptions', 'command-set', 'rapid', 'speed', 'mechanics', 'grid-x', 'grid-y', 'grid-z', 'axis-arrows', 'tool', 'show-status', 'machine-enabled',
   'grid-step', 'tool-direction', ...toolRotationIds];
 let storage;
 try { storage = globalThis.localStorage; } catch { /* Local storage may be disabled. */ }
 const restored = DdcsSettings.load(storage);
 const compact = window.matchMedia('(max-width: 760px)');
 const drawerIds = ['program-panel', 'setup-panel', 'display-panel'];
+const machineProfiles = [];
+if (Array.isArray(restored.machineProfiles)) {
+  for (const profile of restored.machineProfiles) {
+    try { machineProfiles.push(CncMachine.validate(profile)); } catch { /* Skip invalid saved profiles. */ }
+  }
+}
+if (!machineProfiles.length) machineProfiles.push(CncMachine.sampleProfile);
+let machineIndex = Number.isInteger(restored.machineIndex) && machineProfiles[restored.machineIndex] ? restored.machineIndex : 0;
 const primitiveSettings = restored.primitives && typeof restored.primitives === 'object' ? restored.primitives : {};
 const drawerDefaults = !compact.matches;
 let activeView = Number.isInteger(restored.activeView) && viewModes[restored.activeView] ?
@@ -72,7 +80,7 @@ function persist() {
     return [id, control.type === 'checkbox' ? control.checked : control.value];
   }));
   DdcsSettings.store(storage, {
-    values, planningTab: byId('planning-tabs').dataset.active, primitives: primitiveSettings, primitiveType: byId('primitive-type').value, editorWidth: Number(byId('editor-splitter').getAttribute('aria-valuenow')), fileName, time: currentTime, activeView, details: byId('reversal-details').open,
+    values, machineProfiles, machineIndex, planningTab: byId('planning-tabs').dataset.active, primitives: primitiveSettings, primitiveType: byId('primitive-type').value, editorWidth: Number(byId('editor-splitter').getAttribute('aria-valuenow')), fileName, time: currentTime, activeView, details: byId('reversal-details').open,
     drawers: Object.fromEntries(drawerIds.map(id => [id, byId(id).open])),
     compactDrawers: compact.matches,
     axes: axisRows.map(({start, gap, preload}) => [start.value, gap.value, preload.value]),
@@ -647,12 +655,15 @@ function run(event, time) {
   const programError = byId('program-error');
   programError.hidden = true;
   const mechanics = byId('mechanics').checked;
+  const machine = byId('machine-enabled').checked ? machineProfiles[machineIndex] : null;
+  byId('machine-estimate').textContent = '';
   try {
     result = DdcsModel.simulate(byId('program').value, {
       start: axisRows.map(row => DdcsSettings.decimal(row.start.value)),
       gap: axisRows.map(row => mechanics ? DdcsSettings.decimal(row.gap.value) : 0),
       preload: axisRows.map(row => Number(row.preload.value)),
       countInitialReversal: mechanics,
+      motionPlanner: machine ? CncMachine.planner(machine) : undefined,
       rapid: DdcsSettings.decimal(byId('rapid').value)
     });
     result.mechanics = mechanics;
@@ -672,7 +683,12 @@ function run(event, time) {
     updateGrid();
     toolHeight = Math.max(0.001, ...worldHigh.map((value, i) => value - worldLow[i])) * 0.12;
     updateTool();
-    byId('status').textContent = 'Program loaded.';
+    const estimate = result.samples.at(-1).time.toFixed(2);
+    byId('status').textContent = machine ? 'Program loaded · Machine timing' : 'Program loaded.';
+    if (machine) {
+      byId('machine-estimate').textContent = machine.name + ' · Machine estimate: ' + estimate +
+        ' s · Ideal programmed time: ' + result.nominalDuration.toFixed(2) + ' s.';
+    }
     const count = result.reversals.length;
     byId('summary').textContent = count + (count === 1 ? ' axis reversal.' : ' axis reversals.') + (mechanics ? ' Peak paired position error ' +
       result.maximumError.toFixed(3) + ' mm. Endpoint error (table minus programmed) ' +
@@ -818,6 +834,107 @@ function downloadText(text, name, type) {
   link.click();
   setTimeout(() => URL.revokeObjectURL(url), 1000);
 }
+const machineSelect = byId('machine-profile');
+const machineMessage = byId('machine-message');
+const machineControls = {};
+for (const axis of CncMachine.names) {
+  const panel = document.createElement('details');
+  const heading = document.createElement('summary');
+  const group = document.createElement('div');
+  heading.textContent = axis + ' axis';
+  panel.open = axis === 'X';
+  panel.append(heading, group);
+  machineControls[axis] = {};
+  for (const {id, label} of CncMachine.fields) {
+    const field = document.createElement('label');
+    const input = document.createElement('input');
+    input.type = 'text';
+    input.inputMode = 'decimal';
+    field.append(label, input);
+    group.append(field);
+    machineControls[axis][id] = input;
+  }
+  byId('machine-axes').append(panel);
+}
+
+function showMachineProfile(profile) {
+  machineSelect.replaceChildren(...machineProfiles.map((item, index) => new Option(item.name, index)));
+  machineSelect.value = String(machineIndex);
+  byId('machine-name').value = profile.name;
+  for (const axis of CncMachine.names) {
+    for (const {id} of CncMachine.fields) machineControls[axis][id].value = profile.axes[axis][id];
+    const limits = CncMachine.axisLimits(profile.axes[axis]);
+    const heading = machineControls[axis].mass.closest('details').querySelector('summary');
+    heading.textContent = axis + ' axis · ' + Number(limits.acceleration.toPrecision(4)) + ' mm/s² effective';
+  }
+}
+
+function readMachineProfile() {
+  const axes = Object.fromEntries(CncMachine.names.map(axis => [axis, Object.fromEntries(
+    CncMachine.fields.map(({id}) => [id, DdcsSettings.decimal(machineControls[axis][id].value)])
+  )]));
+  return CncMachine.validate({version: 1, name: byId('machine-name').value, axes});
+}
+
+function addMachineProfile(profile) {
+  machineIndex = machineProfiles.push(CncMachine.validate(profile)) - 1;
+  showMachineProfile(machineProfiles[machineIndex]);
+  persist();
+}
+
+machineSelect.addEventListener('change', () => {
+  machineIndex = Number(machineSelect.value);
+  showMachineProfile(machineProfiles[machineIndex]);
+  machineMessage.textContent = '';
+  persist();
+});
+byId('machine-new').addEventListener('click', () => {
+  addMachineProfile({...CncMachine.sampleProfile, name: 'Machine ' + (machineProfiles.length + 1)});
+  machineMessage.textContent = 'Example values copied into a new profile.';
+});
+byId('machine-save').addEventListener('click', () => {
+  try {
+    machineProfiles[machineIndex] = readMachineProfile();
+    showMachineProfile(machineProfiles[machineIndex]);
+    persist();
+    machineMessage.textContent = 'Profile saved on this browser.';
+  } catch (error) {
+    machineMessage.textContent = error.message;
+  }
+});
+byId('machine-apply').addEventListener('click', () => {
+  try {
+    const draft = readMachineProfile();
+    if (JSON.stringify(draft) !== JSON.stringify(machineProfiles[machineIndex])) {
+      machineMessage.textContent = 'Save profile changes before applying them to playback.';
+      return;
+    }
+    run();
+    machineMessage.textContent = byId('machine-enabled').checked ? '' : 'Machine timing is off.';
+  } catch (error) {
+    machineMessage.textContent = error.message;
+  }
+});
+byId('machine-import').addEventListener('click', () => byId('machine-file').click());
+byId('machine-file').addEventListener('change', async event => {
+  const file = event.target.files[0];
+  event.target.value = '';
+  if (!file) return;
+  try {
+    if (file.size > 65536) throw new Error('Choose a machine profile under 64 KB.');
+    addMachineProfile(JSON.parse(await file.text()));
+    machineMessage.textContent = 'Profile imported.';
+  } catch (error) {
+    machineMessage.textContent = 'Import failed. ' + error.message;
+  }
+});
+byId('machine-export').addEventListener('click', () => {
+  const profile = machineProfiles[machineIndex];
+  const filename = profile.name.replace(/[^a-z0-9_-]+/gi, '-').replace(/^-+|-+$/g, '') || 'machine-profile';
+  downloadText(JSON.stringify(profile, null, 2) + '\n', filename + '.json', 'application/json');
+});
+showMachineProfile(machineProfiles[machineIndex]);
+
 const planningTabs = byId('planning-tabs');
 const planningButtons = [...planningTabs.querySelectorAll('button')];
 function selectPlanningTab(id, focus = false) {
@@ -848,14 +965,17 @@ function updatePlanningLayout() {
 for (const [index, button] of planningButtons.entries()) {
   button.addEventListener('click', () => { selectPlanningTab(button.id); persist(); });
   button.addEventListener('keydown', event => {
-    const targets = {ArrowLeft: 1 - index, ArrowRight: 1 - index, Home: 0, End: 1};
+    const length = planningButtons.length;
+    const targets = {ArrowLeft: (index + length - 1) % length, ArrowRight: (index + 1) % length,
+      Home: 0, End: length - 1};
     if (!Object.hasOwn(targets, event.key)) return;
     event.preventDefault();
     selectPlanningTab(planningButtons[targets[event.key]].id, true);
     persist();
   });
 }
-planningTabs.dataset.active = restored.planningTab === 'setup-tab' ? 'setup-tab' : 'primitives-tab';
+planningTabs.dataset.active = planningButtons.some(button => button.id === restored.planningTab) ?
+  restored.planningTab : 'primitives-tab';
 compact.addEventListener('change', updatePlanningLayout);
 
 const primitiveType = byId('primitive-type');

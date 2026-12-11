@@ -4,12 +4,13 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>CNC Toolpath Simulator</title>
-  <link rel="stylesheet" href="style.css?v=primitive-groups">
-  <script defer src="model.js?v=primitives"></script>
+  <link rel="stylesheet" href="style.css?v=machine-profiles">
+  <script defer src="model.js?v=machine-profiles"></script>
   <script defer src="view.js?v=path-progress"></script>
   <script defer src="settings.js"></script>
   <script defer src="primitives.js?v=cut-direction"></script>
-  <script defer src="ui.js?v=cut-direction"></script>
+  <script defer src="machine.js?v=machine-profiles"></script>
+  <script defer src="ui.js?v=machine-profiles"></script>
 </head>
 <body>
   <main>
@@ -125,6 +126,7 @@ M30</textarea>
       <div id="planning-tabs" role="tablist" aria-label="Program planning">
         <button id="primitives-tab" type="button" role="tab" aria-controls="primitives-panel">NC primitives</button>
         <button id="setup-tab" type="button" role="tab" aria-controls="setup-panel">Backlash</button>
+        <button id="machine-tab" type="button" role="tab" aria-controls="machine-panel">Machine model</button>
       </div>
       <details id="primitives-panel" class="control-card">
         <summary>NC primitives</summary>
@@ -174,6 +176,24 @@ M30</textarea>
         <button>Applay</button>
         <button id="export" type="button" disabled>Export CSV</button>
         <span data-help="Downloads estimated time, NC line number, commanded XYZ and modeled table XYZ (mm) at block ends and backlash contact transitions. Open it in a spreadsheet or compare it with measured coordinates. With the model off, both XYZ sets match."></span>
+      </details>
+      <details id="machine-panel" class="control-card">
+        <summary>Machine model</summary>
+        <p>Estimate how screw drives, moving mass and axis limits affect program time. The example profile uses illustrative values.</p>
+        <label><input id="machine-enabled" type="checkbox"> Use machine model for playback</label>
+        <div class="machine-profile-actions">
+          <label>Saved profile <select id="machine-profile"></select></label>
+          <button id="machine-new" type="button">New from example</button>
+          <button id="machine-import" type="button">Import JSON</button>
+          <button id="machine-export" type="button">Export JSON</button>
+          <input id="machine-file" type="file" accept=".json,application/json" hidden aria-label="Import machine profile">
+        </div>
+        <label>Machine name <input id="machine-name" type="text" maxlength="80"></label>
+        <div id="machine-axes"></div>
+        <button id="machine-save" type="button">Save profile</button>
+        <button id="machine-apply" type="button">Apply to preview</button>
+        <output id="machine-message" role="status"></output>
+        <p id="machine-estimate" role="status"></p>
       </details>
       </div>
     </form>

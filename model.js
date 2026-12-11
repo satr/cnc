@@ -170,7 +170,7 @@
     });
   }
 
-  function simulate(source, {start, rapid, gap, preload, countInitialReversal = true}) {
+  function simulate(source, {start, rapid, gap, preload, countInitialReversal = true, motionPlanner}) {
     if (![start, gap, preload].every(values => Array.isArray(values) && values.length === 3) ||
         !start.every(Number.isFinite) || !gap.every(value => Number.isFinite(value) && value >= 0) ||
         !preload.every(value => value === 1 || value === -1) ||
@@ -184,14 +184,16 @@
     const samples = [{time: 0, line: 0, command: start.slice(), table}];
     const reversals = [];
     let maximumError = 0;
+    let elapsed = 0;
     for (const move of moves) {
       const delta = move.end.map((value, i) => value - move.start[i]);
       const origin = table;
-      const events = new Set([1]);
+      const timing = motionPlanner?.(move, delta);
+      const events = new Set([1, ...(timing?.fractions ?? [])]);
       for (let i = 0; i < axes.length; i++) {
         const sign = Math.sign(delta[i]);
         if (!sign) continue;
-        if (directions[i] && sign !== directions[i]) reversals.push({line: move.line, axis: axes[i], time: move.time});
+        if (directions[i] && sign !== directions[i]) reversals.push({line: move.line, axis: axes[i], time: elapsed});
         directions[i] = sign;
         const contact = (origin[i] + sign * gap[i] / 2 - bias[i] - move.start[i]) / delta[i];
         if (contact > 0 && contact < 1) events.add(contact);
@@ -203,10 +205,14 @@
           return Math.max(motor - gap[i] / 2, Math.min(motor + gap[i] / 2, origin[i]));
         });
         maximumError = Math.max(maximumError, Math.hypot(...table.map((value, i) => value - command[i])));
-        samples.push({time: move.time + fraction * move.duration, line: move.line, command, table});
+        const timestamp = elapsed + (timing ? timing.timeAt(fraction) : fraction * move.duration);
+        samples.push({time: timestamp, line: move.line, command, table});
       }
+      elapsed += timing?.duration ?? move.duration;
     }
-    return {samples, reversals, maximumError, endpointError: table.map((value, i) => value - samples.at(-1).command[i])};
+    const lastMove = moves.at(-1);
+    const nominalDuration = lastMove ? lastMove.time + lastMove.duration : 0;
+    return {samples, reversals, maximumError, nominalDuration, endpointError: table.map((value, i) => value - samples.at(-1).command[i])};
   }
 
   if (typeof module !== 'undefined') module.exports = {simulate, programLines, validateCommands};

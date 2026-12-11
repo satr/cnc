@@ -9,6 +9,7 @@ Preview and edit CNC programs in your browser. Inspect toolpaths from four synch
 - Plays and scrubs toolpaths in front, top, right and 3D views.
 - Edits NC files and generates profiles, facing passes and hole patterns.
 - Shows position, velocity and estimated acceleration. Exports motion samples to CSV.
+- Estimates drive-limited timing with optional machine profiles saved locally or exchanged as JSON.
 
 Playback supports a subset of metric, absolute G-code. Review the [supported commands and limits](docs/en/g-code.md) before opening a file from another controller. The simulator runs entirely in the browser.
 
