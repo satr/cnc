@@ -1687,13 +1687,7 @@ const configuration = {
 };
 for (const [id, {label}] of Object.entries(CncLayouts.presets)) configurationType.add(new Option(label, id));
 for (const axis of letters) configurationSpindle.add(new Option(axis, axis));
-const mounts = {
-  fixed: 'Fixed-headstock spindle (rotating)',
-  head: 'Moving-headstock spindle (rotating)',
-  cross: 'Cross slide (fixed tool)',
-  bed: 'Saddle on bed (fixed tool)'
-};
-for (const [id, label] of Object.entries(mounts)) configurationMount.add(new Option(label, id));
+for (const [id, label] of Object.entries(CncLayouts.mounts)) configurationMount.add(new Option(label, id));
 
 function axisSelector(labelText, parent, options) {
   const label = document.createElement('label');
@@ -1735,7 +1729,7 @@ function showConfiguration() {
   configurationSpindle.value = profile.spindle;
   configurationMount.value = profile.mount;
   configurationInsert.value = profile.insertDirection;
-  byId('configuration-insert-label').hidden = type !== 'columnLathe' || !['cross', 'bed'].includes(profile.mount);
+  byId('configuration-insert-label').hidden = type !== 'columnLathe' || profile.mount !== 'cross';
   componentAxes.forEach((select, index) => { select.value = profile.axes[index]; });
   camSigns.forEach((select, index) => {
     select.value = signs[index];

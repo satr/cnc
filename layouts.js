@@ -39,6 +39,11 @@ const CncLayouts = (() => {
     columnLathe: {label: 'Turning with moving headstock', drawing: 'sherlineVertical', spindle: 'Z', mount: 'cross'}
   };
   const components = {cross: 'Cross slide', bed: 'Saddle on bed', head: 'Moving headstock'};
+  const mounts = {
+    fixed: 'Fixed-headstock spindle (rotating)',
+    head: 'Moving-headstock spindle (rotating)',
+    cross: 'Cross slide (fixed tool)'
+  };
   const axes = 'XYZ';
   const programOrder = {verticalMill: [0, 1, 2], horizontalMill: [0, 2, 1],
     lathe: [0, 2, 1], columnLathe: [1, 0, 2]};
@@ -49,7 +54,7 @@ const CncLayouts = (() => {
     return {
       axes: validAxes ? [...settings.axes] : [...axes],
       spindle: typeof settings?.spindle === 'string' && settings.spindle.length === 1 && axes.includes(settings.spindle) ? settings.spindle : preset.spindle,
-      mount: ['fixed', ...Object.keys(components)].includes(settings?.mount) ? settings.mount : preset.mount,
+      mount: Object.hasOwn(mounts, settings?.mount) ? settings.mount : preset.mount,
       insertDirection: settings?.insertDirection === 'up' ? 'up' : 'radial',
       input: settings?.input === 'cam' ? 'cam' : 'controller',
       signs: Array.from({length: 3}, (_, axis) => settings?.signs?.[axis] === -1 ? -1 : 1)
@@ -63,7 +68,7 @@ const CncLayouts = (() => {
   }
 
   function toolDirection(id, settings) {
-    if (id === 'columnLathe' && (settings.mount === 'cross' || settings.mount === 'bed')) {
+    if (id === 'columnLathe' && settings.mount === 'cross') {
       return settings.insertDirection === 'up' ? '+Z' : '-' + settings.axes[1];
     }
     return (id === 'horizontalMill' && settings.mount === 'head' ? '+' : '-') + (settings.mount === 'head' || settings.mount === 'fixed' ? settings.spindle : settings.axes[0]);
@@ -237,7 +242,7 @@ const CncLayouts = (() => {
     return faces.sort((a, b) => a.layer - b.layer || a.order - b.order);
   }
 
-  return {presets, components, kinematics, programAxes, toolDirection, layouts, modeFor, views, viewNames, fields, maxDimension, dimensions, assembly, project, orbit, orbitPoint};
+  return {presets, components, mounts, kinematics, programAxes, toolDirection, layouts, modeFor, views, viewNames, fields, maxDimension, dimensions, assembly, project, orbit, orbitPoint};
 })();
 
 if (typeof module !== 'undefined') module.exports = CncLayouts;
