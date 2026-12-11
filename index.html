@@ -4,15 +4,15 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>CNC Toolpath Simulator</title>
-  <link rel="stylesheet" href="style.css?v=fixed-machine-view">
-  <script defer src="model.js?v=machine-profiles"></script>
+  <link rel="stylesheet" href="style.css?v=machine-kinematics">
+  <script defer src="model.js?v=machine-kinematics"></script>
   <script defer src="view.js?v=path-comparison"></script>
   <script defer src="settings.js"></script>
   <script defer src="primitives.js?v=cut-direction"></script>
   <script defer src="machine.js?v=machine-profiles"></script>
   <script defer src="physics.js?v=long-physics"></script>
-  <script defer src="layouts.js?v=fixed-machine-view"></script>
-  <script defer src="ui.js?v=fixed-machine-view"></script>
+  <script defer src="layouts.js?v=machine-kinematics"></script>
+  <script defer src="ui.js?v=machine-kinematics"></script>
 </head>
 <body>
   <main>
@@ -23,6 +23,35 @@
         <button id="quick-open" type="button">Open NC</button>
         <p id="status" role="status"></p>
       </div>
+      <details id="configuration-panel" class="display-panel">
+        <summary>Machine configuration <span id="configuration-name"></span></summary>
+        <div class="machine-layout-workspace">
+          <div class="configuration-fields">
+            <label>Configuration <select id="configuration-type"></select></label>
+            <label>Program coordinates
+              <select id="configuration-input">
+                <option value="controller">Posted controller axes</option>
+                <option value="cam">CAM axes</option>
+              </select>
+            </label>
+            <fieldset>
+              <legend>Linear motion</legend>
+              <div id="configuration-axes"></div>
+            </fieldset>
+            <label>Headstock spindle axis <select id="configuration-spindle"></select></label>
+            <label>Tool mounting <select id="configuration-mount"></select></label>
+            <div id="configuration-signs"></div>
+            <p id="configuration-map"></p>
+          </div>
+          <figure id="configuration-figure">
+            <svg id="layout-preview" role="img"></svg>
+            <figcaption class="layout-key">
+              <span class="structure">Frame</span><span class="table">Cross slide</span>
+              <span class="spindle">Headstock</span><span class="stock">Workpiece</span><span class="tool">Tool</span>
+            </figcaption>
+          </figure>
+        </div>
+      </details>
       <div class="legend" aria-label="Toolpath legend">
         <div class="legend-item"><span id="command-legend" class="legend-command">Programmed path</span><span data-help="The path commanded by the NC program. Compare it with calculated and physics-based motion on the same timeline."></span></div>
         <div id="model-legend" class="legend-item" hidden><span class="legend-calculated">Calculated motion</span><span data-help="The analytical drive and backlash result before applying the physics engine."></span></div>
@@ -59,7 +88,7 @@
         <div class="tool-pose">
           <label>Tool direction
             <select id="tool-direction">
-              <option value="-Z">−Z (down)</option><option value="+Z">+Z (up)</option>
+              <option value="configuration">From configuration</option><option value="-Z">−Z (down)</option><option value="+Z">+Z (up)</option>
               <option value="-Y">−Y</option><option value="+Y">+Y</option>
               <option value="-X">−X</option><option value="+X">+X</option>
             </select>
@@ -133,7 +162,6 @@ M30</textarea>
         <button id="primitives-tab" type="button" role="tab" aria-controls="primitives-panel">NC primitives</button>
         <button id="setup-tab" type="button" role="tab" aria-controls="setup-panel">Backlash</button>
         <button id="machine-tab" type="button" role="tab" aria-controls="machine-panel">Machine model</button>
-        <button id="layout-tab" type="button" role="tab" aria-controls="layout-panel">Machine layout</button>
       </div>
       <details id="primitives-panel" class="control-card">
         <summary>NC primitives</summary>
@@ -208,33 +236,6 @@ M30</textarea>
         <button id="machine-apply" type="button">Apply to preview</button>
         <output id="machine-message" role="status"></output>
         <p id="machine-estimate" role="status"></p>
-      </details>
-      <details id="layout-panel" class="control-card">
-        <summary>Machine layout</summary>
-        <div class="machine-layout-workspace">
-          <div>
-            <label>Configuration <select id="layout-type"></select></label>
-            <p id="layout-axes"></p>
-            <label id="layout-holder-label">Collet holder
-              <select id="layout-holder"><option>ER11</option><option>ER16</option></select>
-            </label>
-            <fieldset>
-              <legend>Reference geometry (mm)</legend>
-              <div id="layout-fields"></div>
-            </fieldset>
-            <button type="button" id="layout-reset">Reset dimensions</button>
-            <p id="layout-message" role="status"></p>
-          </div>
-          <div>
-            <label>View <select id="layout-view"></select></label>
-            <svg id="layout-preview" role="img"></svg>
-            <div class="layout-key">
-              <span class="structure">Frame</span><span class="table">Table</span><span class="spindle">Spindle</span>
-              <span id="layout-holder-key" class="holder">Collet holder</span><span id="layout-chuck-key" class="chuck">Chuck</span><span id="layout-post-key" class="post">Tool post</span><span class="stock">Workpiece</span><span class="tool">Tool</span>
-            </div>
-            <p>Schematic at the reference position. Dimensions affect this drawing only.</p>
-          </div>
-        </div>
       </details>
       </div>
     </form>

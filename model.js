@@ -3,7 +3,7 @@
   'use strict';
   const axes = ['X', 'Y', 'Z'];
   const header = ['G21', 'G90', 'G54'];
-  const coordinate = /^([XYZFIJ])([+-]?(?:\d+(?:\.\d+)?|\.\d+))$/;
+  const coordinate = /^([XYZFIJK])([+-]?(?:\d+(?:\.\d+)?|\.\d+))$/;
 
   const ddcsOperations = {
     G0: 'Rapid move', G1: 'Feed move', G4: 'Dwell', G21: 'Millimeters',
@@ -104,15 +104,33 @@
     while (endProgram > firstMotion && lines[endProgram - 1].text === 'M30') endProgram--;
     let position = start.slice();
     let time = 0;
-    let xyPlane = false;
+    const planes = {G17: [0, 1, 2], G18: [2, 0, 1], G19: [1, 2, 0]};
+    let plane;
+    let rpm = 0;
     return lines.slice(firstMotion, endProgram).flatMap(({text, line}) => {
-      if (text === 'G17') {
-        xyPlane = true;
+      if (Object.hasOwn(planes, text)) {
+        plane = planes[text];
         return [];
       }
       const [code, ...words] = text.split(/\s+/);
+      if (/^S(?:\d+(?:\.\d*)?|\.\d+)$/.test(text)) {
+        rpm = Number(text.slice(1));
+        return [];
+      }
+      if (text === 'M5') return [];
+      if ((code === 'M3' || code === 'M4') && words.length === 1 && /^S\d+(?:\.\d*)?$/.test(words[0])) {
+        rpm = Number(words.pop().slice(1));
+      }
+      if ((code === 'M3' || code === 'M4') && !words.length && Number.isFinite(rpm) && rpm > 0) return [];
+      if (code === 'G4' && words.length === 1 && /^P\d+(?:\.\d*)?$/.test(words[0])) {
+        const duration = Number(words[0].slice(1)) / 1000;
+        if (!Number.isFinite(time + duration)) throw new Error('Dwell outside numeric range at line ' + line + '.');
+        const move = {start: position, end: position, duration, time, line, dwell: true};
+        time += duration;
+        return [move];
+      }
       const arc = code === 'G2' || code === 'G3';
-      const centerOffset = [0, 0];
+      const centerOffset = [0, 0, 0];
       const end = position.slice();
       const seen = new Set();
       let feed = rapid;
@@ -123,9 +141,9 @@
         }
         seen.add(match[1]);
         if (match[1] === 'F') feed = Number(match[2]);
-        else if ('IJ'.includes(match[1])) {
+        else if ('IJK'.includes(match[1])) {
           if (!arc) throw new Error('Arc center word outside an arc at line ' + line + '.');
-          centerOffset['IJ'.indexOf(match[1])] = Number(match[2]);
+          centerOffset['IJK'.indexOf(match[1])] = Number(match[2]);
         } else end[axes.indexOf(match[1])] = Number(match[2]);
       }
       if ((code !== 'G0' && code !== 'G1' && !arc) || (code !== 'G0') !== seen.has('F') ||
@@ -134,17 +152,18 @@
       }
       let points = [end];
       if (arc) {
-        if (!xyPlane || !(seen.has('I') || seen.has('J'))) {
-          throw new Error('Expected G17 and incremental I/J arc center at line ' + line + '.');
+        if (!plane || !plane.slice(0, 2).some(axis => seen.has('IJK'[axis])) || seen.has('IJK'[plane[2]])) {
+          throw new Error('Expected G17/G18/G19 and incremental arc center words for that plane at line ' + line + '.');
         }
-        const [cx, cy] = centerOffset.map((offset, axis) => position[axis] + offset);
-        const radius = Math.hypot(...centerOffset);
-        const endRadius = Math.hypot(end[0] - cx, end[1] - cy);
+        const [u, v, w] = plane;
+        const cx = position[u] + centerOffset[u], cy = position[v] + centerOffset[v];
+        const radius = Math.hypot(centerOffset[u], centerOffset[v]);
+        const endRadius = Math.hypot(end[u] - cx, end[v] - cy);
         if (!radius || Math.abs(radius - endRadius) > 0.00005) {
           throw new Error('Arc endpoints disagree with the center at line ' + line + '.');
         }
-        const startAngle = Math.atan2(position[1] - cy, position[0] - cx);
-        const endAngle = Math.atan2(end[1] - cy, end[0] - cx);
+        const startAngle = Math.atan2(position[v] - cy, position[u] - cx);
+        const endAngle = Math.atan2(end[v] - cy, end[u] - cx);
         const direction = code === 'G2' ? -1 : 1;
         const turn = 2 * Math.PI;
         const angle = ((direction * (endAngle - startAngle)) % turn + turn) % turn || turn;
@@ -154,7 +173,11 @@
           if (i === count - 1) return end;
           const fraction = (i + 1) / count;
           const theta = startAngle + direction * angle * fraction;
-          return [cx + radius * Math.cos(theta), cy + radius * Math.sin(theta), position[2] + (end[2] - position[2]) * fraction];
+          const point = [0, 0, 0];
+          point[u] = cx + radius * Math.cos(theta);
+          point[v] = cy + radius * Math.sin(theta);
+          point[w] = position[w] + (end[w] - position[w]) * fraction;
+          return point;
         });
       }
       return points.map(target => {
@@ -170,14 +193,35 @@
     });
   }
 
-  function simulate(source, {start, rapid, gap, preload, countInitialReversal = true, motionPlanner}) {
+  function simulate(source, {start, rapid, gap, preload, countInitialReversal = true, motionPlanner, programAxes}) {
     if (![start, gap, preload].every(values => Array.isArray(values) && values.length === 3) ||
         !start.every(Number.isFinite) || !gap.every(value => Number.isFinite(value) && value >= 0) ||
         !preload.every(value => value === 1 || value === -1) ||
         !Number.isFinite(rapid) || rapid <= 0) {
       throw new Error('Set finite start coordinates, nonnegative gaps, approach directions and positive rapid feed.');
     }
-    const moves = parseProgram(source, start, rapid);
+    let moves;
+    if (programAxes) {
+      const {map, signs, turning} = programAxes;
+      if (!Array.isArray(map) || map.length !== 3 || ![0, 1, 2].every(axis => map.includes(axis)) ||
+          !Array.isArray(signs) || signs.length !== 3 || !signs.every(sign => sign === 1 || sign === -1)) {
+        throw new Error('Choose a distinct controller axis and a direction for each CAM axis.');
+      }
+      const toPhysical = point => {
+        const physical = [0, 0, 0];
+        map.forEach((axis, index) => { physical[axis] = point[index] * signs[index]; });
+        return physical;
+      };
+      const logicalStart = map.map((axis, index) => start[axis] * signs[index]);
+      moves = parseProgram(source, logicalStart, rapid).map(move => {
+        if (turning && move.end[1] !== logicalStart[1]) {
+          throw new Error('CAM turning uses radial X and axial Z at line ' + move.line + '.');
+        }
+        return {...move, start: toPhysical(move.start), end: toPhysical(move.end)};
+      });
+    } else {
+      moves = parseProgram(source, start, rapid);
+    }
     const bias = gap.map((value, i) => preload[i] * value / 2);
     const directions = countInitialReversal ? preload.slice() : [0,0,0];
     let table = start.slice();
@@ -188,7 +232,7 @@
     for (const move of moves) {
       const delta = move.end.map((value, i) => value - move.start[i]);
       const origin = table;
-      const timing = motionPlanner?.(move, delta);
+      const timing = move.dwell ? undefined : motionPlanner?.(move, delta);
       const events = new Set([1, ...(timing?.fractions ?? [])]);
       for (let i = 0; i < axes.length; i++) {
         const sign = Math.sign(delta[i]);

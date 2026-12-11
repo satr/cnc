@@ -33,7 +33,7 @@ let storage;
 try { storage = globalThis.localStorage; } catch { /* Local storage may be disabled. */ }
 const restored = DdcsSettings.load(storage);
 const compact = window.matchMedia('(max-width: 760px)');
-const drawerIds = ['program-panel', 'setup-panel', 'display-panel', 'layout-panel'];
+const drawerIds = ['program-panel', 'setup-panel', 'display-panel', 'configuration-panel'];
 const machineProfiles = [];
 if (Array.isArray(restored.machineProfiles)) {
   for (const profile of restored.machineProfiles) {
@@ -81,7 +81,7 @@ function persist() {
     return [id, control.type === 'checkbox' ? control.checked : control.value];
   }));
   DdcsSettings.store(storage, {
-    values, machineProfiles, machineIndex, layoutSettings, planningTab: byId('planning-tabs').dataset.active, primitives: primitiveSettings, primitiveType: byId('primitive-type').value, editorWidth: Number(byId('editor-splitter').getAttribute('aria-valuenow')), fileName, time: currentTime, activeView, details: byId('reversal-details').open,
+    values, machineProfiles, machineIndex, configuration, planningTab: byId('planning-tabs').dataset.active, primitives: primitiveSettings, primitiveType: byId('primitive-type').value, editorWidth: Number(byId('editor-splitter').getAttribute('aria-valuenow')), fileName, time: currentTime, activeView, details: byId('reversal-details').open,
     drawers: Object.fromEntries(drawerIds.map(id => [id, byId(id).open])),
     compactDrawers: compact.matches,
     axes: axisRows.map(({start, gap, preload}) => [start.value, gap.value, preload.value]),
@@ -675,7 +675,8 @@ function updateTool() {
   const valid = angles.every(Number.isFinite);
   byId('tool-status').textContent = valid ? '' : 'Enter an angle for each axis. Extra rotation reset to 0°.';
   toolShape = DdcsView.toolRim([0,0,0], toolHeight, toolHeight * 0.18,
-    byId('tool-direction').value, valid ? angles : [0,0,0]);
+    byId('tool-direction').value === 'configuration' ?
+      CncLayouts.toolDirection(configuration.type, configuration.profiles[configuration.type]) : byId('tool-direction').value, valid ? angles : [0,0,0]);
 }
 function tick(timestamp) {
   const elapsed = lastFrame === undefined ? 0 : (timestamp - lastFrame) / 1000;
@@ -752,6 +753,8 @@ async function run(event, time) {
       gap,
       preload,
       countInitialReversal: mechanics,
+      programAxes: configuration.profiles[configuration.type].input === 'cam' ?
+        CncLayouts.programAxes(configuration.type, configuration.profiles[configuration.type]) : undefined,
       motionPlanner: machine ? CncMachine.planner(machine) : undefined,
       rapid: DdcsSettings.decimal(byId('rapid').value)
     });
@@ -1668,146 +1671,123 @@ byId('export').addEventListener('click', () => {
   rows.unshift('time_s,line,command_x,command_y,command_z,table_x,table_y,table_z');
   downloadText(rows.join('\n') + '\n', 'ddcs-simulation.csv', 'text/csv');
 });
-const layoutType = byId('layout-type');
-const layoutView = byId('layout-view');
-const layoutFields = byId('layout-fields');
-const layoutMessage = byId('layout-message');
+const configurationType = byId('configuration-type');
+const configurationInput = byId('configuration-input');
+const configurationSpindle = byId('configuration-spindle');
+const configurationMount = byId('configuration-mount');
+const configurationSigns = byId('configuration-signs');
 const layoutPreview = byId('layout-preview');
-const layoutHolder = byId('layout-holder');
-const layoutSettings = {version: 4, dimensions: {}, holders: {}};
-const savedLayout = restored.layoutSettings;
-for (const [id, {label}] of Object.entries(CncLayouts.layouts)) {
-  layoutType.add(new Option(label, id));
-  const saved = {...savedLayout?.dimensions?.[id]};
-  if (id === 'sherlineVertical' && !savedLayout?.version) {
-    if (saved.width === 260) delete saved.width;
-    if (saved.depth === 304.8) delete saved.depth;
-  }
-  if ((savedLayout?.version ?? 0) < 3) {
-    if (id === 'sherlineMill' && saved.height === 219.2) delete saved.height;
-    if (id === 'sherlineVertical' && saved.height === 220) delete saved.height;
-  }
-  if ((savedLayout?.version ?? 0) < 4 && CncLayouts.modeFor(id) !== 'milling') {
-    if (saved.diameter === 50) delete saved.diameter;
-    if (saved.length === 65) delete saved.length;
-  }
-  layoutSettings.dimensions[id] = CncLayouts.dimensions(id, saved);
-  layoutSettings.holders[id] = savedLayout?.holders?.[id] === 'ER16' ? 'ER16' : 'ER11';
-}
-for (const view of CncLayouts.viewNames) layoutView.add(new Option(view, view));
-layoutType.value = Object.hasOwn(CncLayouts.layouts, restored.layoutSettings?.type) ?
-  restored.layoutSettings.type : 'milling';
-layoutView.value = CncLayouts.viewNames.includes(restored.layoutSettings?.view) ?
-  restored.layoutSettings.view : 'Front';
+const legacyTypes = {lathe: 'lathe', sherlineLathe: 'lathe', vertical: 'columnLathe', sherlineVertical: 'columnLathe'};
+const savedType = restored.configuration?.type ?? legacyTypes[restored.layoutSettings?.type];
+const configuration = {
+  type: Object.hasOwn(CncLayouts.presets, savedType) ? savedType : 'verticalMill',
+  profiles: Object.fromEntries(Object.keys(CncLayouts.presets).map(id =>
+    [id, CncLayouts.kinematics(id, restored.configuration?.profiles?.[id])]))
+};
+for (const [id, {label}] of Object.entries(CncLayouts.presets)) configurationType.add(new Option(label, id));
+for (const axis of letters) configurationSpindle.add(new Option(axis, axis));
+const mounts = {
+  fixed: 'Fixed-headstock spindle (rotating)',
+  head: 'Moving-headstock spindle (rotating)',
+  cross: 'Cross slide (fixed tool)',
+  bed: 'Saddle on bed (fixed tool)'
+};
+for (const [id, label] of Object.entries(mounts)) configurationMount.add(new Option(label, id));
 
-function drawLayout() {
-  const {type, view, dimensions} = layoutSettings;
-  const assembly = CncLayouts.assembly(type, dimensions[type], layoutSettings.holders[type]);
-  const is3d = view === '3D';
-  const azimuth = 145, elevation = 30;
-  const parts = is3d ? CncLayouts.orbit(assembly, azimuth, elevation) : CncLayouts.project(assembly, view);
-  const corners = parts.flatMap(part => part.points ??
-    [[part.x - part.width / 2, part.y - part.height / 2], [part.x + part.width / 2, part.y + part.height / 2]]);
-  const left = Math.min(...corners.map(([x]) => x));
-  const top = Math.min(...corners.map(([, y]) => y));
-  const width = Math.max(...corners.map(([x]) => x)) - left;
-  const height = Math.max(...corners.map(([, y]) => y)) - top;
-  const scale = Math.min(350 / width, 204 / height);
-  const x = value => 210 + (value - left - width / 2) * scale;
-  const y = value => 122 + (value - top - height / 2) * scale;
+function axisSelector(labelText, parent, options) {
+  const label = document.createElement('label');
+  label.textContent = labelText;
+  const select = document.createElement('select');
+  for (const [text, value] of options) select.add(new Option(text, value));
+  label.append(select);
+  parent.append(label);
+  return select;
+}
+const componentAxes = Object.values(CncLayouts.components).map(label =>
+  axisSelector(label, byId('configuration-axes'), letters.map(axis => [axis, axis])));
+const camSigns = ['X', 'Y', 'Z'].map(axis => axisSelector('CAM ' + axis + ' direction',
+  configurationSigns, [['Positive', '1'], ['Negative', '-1']]));
+
+function drawConfiguration() {
+  const preset = CncLayouts.presets[configuration.type];
+  const parts = CncLayouts.orbit(CncLayouts.assembly(preset.drawing), 145, 30);
+  const corners = parts.flatMap(part => part.points);
+  const left = Math.min(...corners.map(([x]) => x)), right = Math.max(...corners.map(([x]) => x));
+  const top = Math.min(...corners.map(([, y]) => y)), bottom = Math.max(...corners.map(([, y]) => y));
+  const scale = Math.min(290 / (right - left), 166 / (bottom - top));
   layoutPreview.replaceChildren();
-  layoutPreview.setAttribute('viewBox', '0 0 420 268');
-  layoutPreview.setAttribute('aria-label', CncLayouts.layouts[type].label + ', ' + view.toLowerCase() + ' view');
-  if (is3d) {
-    for (const part of parts) {
-      const points = part.points.map(([u, v]) => x(u) + ',' + y(v)).join(' ');
-      svgNode(layoutPreview, 'polygon', {points, class: part.kind});
-    }
-    for (const [axis, point] of [[26, 0, 0], [0, 26, 0], [0, 0, 26]].entries()) {
-      const [u, v] = CncLayouts.orbitPoint(point, azimuth, elevation);
-      if (Math.hypot(u, v) < 3) continue;
-      svgNode(layoutPreview, 'path', {d: 'M 50 240 L ' + (50 + u) + ' ' + (240 + v)});
-      svgNode(layoutPreview, 'text', {x: 50 + u * 1.28, y: 244 + v * 1.28}, '+' + 'XYZ'[axis]);
-    }
-    return;
-  }
+  layoutPreview.setAttribute('viewBox', '0 0 320 190');
+  layoutPreview.setAttribute('aria-label', preset.label + ' reference arrangement');
   for (const part of parts) {
-    const w = part.width * scale, h = part.height * scale;
-    const shape = part.round ? {cx: x(part.x), cy: y(part.y), rx: w / 2, ry: h / 2} :
-      {x: x(part.x) - w / 2, y: y(part.y) - h / 2, width: w, height: h};
-    svgNode(layoutPreview, part.round ? 'ellipse' : 'rect', {...shape, class: part.kind});
+    const points = part.points.map(([x, y]) =>
+      (160 + (x - (left + right) / 2) * scale) + ',' + (95 + (y - (top + bottom) / 2) * scale)).join(' ');
+    svgNode(layoutPreview, 'polygon', {points, class: part.kind});
   }
-  const [horizontal, vertical] = CncLayouts.views[view].map(axis => 'XYZ'[axis]);
-  svgNode(layoutPreview, 'path', {d: 'M 22 248 H 48 m -4 -3 l 4 3 -4 3 M 22 248 V 222 m -3 4 l 3 -4 3 4'});
-  svgNode(layoutPreview, 'text', {x: 54, y: 252}, '+' + horizontal);
-  svgNode(layoutPreview, 'text', {x: 15, y: 216}, '+' + vertical);
 }
 
-function showLayoutFields() {
-  const {type, dimensions} = layoutSettings;
-  const milling = CncLayouts.modeFor(type) === 'milling';
-  byId('layout-holder-label').hidden = !milling;
-  byId('layout-holder-key').hidden = !milling;
-  byId('layout-chuck-key').hidden = milling;
-  byId('layout-post-key').hidden = milling;
-  layoutHolder.value = layoutSettings.holders[type];
-  layoutFields.replaceChildren();
-  layoutMessage.textContent = '';
-  for (const [key, value] of Object.entries(dimensions[type])) {
-    const label = document.createElement('label');
-    label.textContent = CncLayouts.fields[key][0];
-    const input = document.createElement('input');
-    input.type = 'text';
-    input.inputMode = 'decimal';
-    input.value = value;
-    const maximum = CncLayouts.maxDimension(key);
-    input.title = '0.1–' + maximum + ' mm';
-    label.append(input);
-    layoutFields.append(label);
-    input.addEventListener('keydown', event => {
-      if (event.key === 'Enter') { event.preventDefault(); input.blur(); }
-    });
-    input.addEventListener('input', () => {
-      const number = DdcsSettings.decimal(input.value);
-      const valid = Number.isFinite(number) && number >= 0.1 && number <= maximum;
-      input.setAttribute('aria-invalid', String(!valid));
-      layoutMessage.textContent = layoutFields.querySelector('[aria-invalid="true"]') ?
-        'Check the highlighted dimensions. The ER holder projection is limited to 50 mm.' : '';
-      if (!valid) return;
-      dimensions[type][key] = number;
-      drawLayout();
-    });
-  }
-  byId('layout-axes').textContent = {
-    milling: 'X and Y move the table. Z moves the spindle and cutter.',
-    lathe: 'X moves the tool radially. Y moves the tool along the fixed spindle.',
-    vertical: 'X moves the tool radially. Z moves the spindle and workpiece.'
-  }[CncLayouts.modeFor(type)];
-  drawLayout();
+function showConfiguration() {
+  const {type, profiles} = configuration;
+  const profile = profiles[type];
+  const {map, signs, turning} = CncLayouts.programAxes(type, profile);
+  configurationType.value = type;
+  configurationInput.value = profile.input;
+  configurationSpindle.value = profile.spindle;
+  configurationMount.value = profile.mount;
+  componentAxes.forEach((select, index) => { select.value = profile.axes[index]; });
+  camSigns.forEach((select, index) => {
+    select.value = signs[index];
+    select.parentElement.hidden = turning && index === 1;
+  });
+  configurationSigns.hidden = profile.input !== 'cam';
+  byId('configuration-name').textContent = ' · ' + CncLayouts.presets[type].label;
+  const mapping = map.flatMap((axis, index) => turning && index === 1 ? [] :
+    [letters[index] + ' → ' + (signs[index] < 0 ? '−' : '+') + letters[axis]]).join(', ');
+  const spindleNote = profile.input === 'cam' && letters[map[2]] !== profile.spindle ?
+    ' CAM Z maps to ' + letters[map[2]] + ', while the spindle points along ' + profile.spindle + '.' : '';
+  const stock = turning ? (type === 'lathe' ? 'Workpiece rotates on the fixed headstock.' :
+    'Workpiece rotates on the moving headstock.') : 'Workpiece is mounted on the cross slide.';
+  byId('configuration-map').textContent = (profile.input === 'cam' ?
+    'CAM ' + mapping + (turning ? ' (X is radius).' : '.') : 'Program uses controller XYZ directly.') + ' ' + stock + spindleNote;
+  drawConfiguration();
 }
-
-layoutType.addEventListener('change', () => {
-  layoutSettings.type = layoutType.value;
-  showLayoutFields();
-});
-layoutView.addEventListener('change', () => {
-  layoutSettings.view = layoutView.value;
-  drawLayout();
-});
-layoutHolder.addEventListener('change', () => {
-  layoutSettings.holders[layoutSettings.type] = layoutHolder.value;
-  drawLayout();
-});
-byId('layout-reset').addEventListener('click', () => {
-  layoutSettings.dimensions[layoutSettings.type] = CncLayouts.dimensions(layoutSettings.type);
-  showLayoutFields();
+function applyConfiguration() {
+  showConfiguration();
   persist();
+  run(undefined, currentTime);
+}
+configurationType.addEventListener('change', () => {
+  configuration.type = configurationType.value;
+  byId('tool-direction').value = 'configuration';
+  applyConfiguration();
 });
-layoutSettings.type = layoutType.value;
-layoutSettings.view = layoutView.value;
-showLayoutFields();
+configurationInput.addEventListener('change', () => {
+  configuration.profiles[configuration.type].input = configurationInput.value;
+  applyConfiguration();
+});
+configurationSpindle.addEventListener('change', () => {
+  configuration.profiles[configuration.type].spindle = configurationSpindle.value;
+  byId('tool-direction').value = 'configuration';
+  applyConfiguration();
+});
+configurationMount.addEventListener('change', () => {
+  configuration.profiles[configuration.type].mount = configurationMount.value;
+  byId('tool-direction').value = 'configuration';
+  applyConfiguration();
+});
+componentAxes.forEach((select, index) => select.addEventListener('change', () => {
+  const {axes} = configuration.profiles[configuration.type];
+  const other = axes.indexOf(select.value);
+  [axes[index], axes[other]] = [axes[other], axes[index]];
+  applyConfiguration();
+}));
+camSigns.forEach((select, index) => select.addEventListener('change', () => {
+  configuration.profiles[configuration.type].signs[index] = Number(select.value);
+  applyConfiguration();
+}));
+showConfiguration();
 
 restore();
+if (!restored.configuration && configuration.type !== 'verticalMill') byId('tool-direction').value = 'configuration';
 updatePlanningLayout();
 if (!restored.values?.['command-set'] && restored.values?.['ddcs-commands']) byId('command-set').value = 'ddcs';
 updateEditorWidth(restored.editorWidth ?? Number(restored.values?.['editor-width'] ?? 55));

@@ -28,6 +28,43 @@ const CncLayouts = (() => {
       geometry: {...shortBed, height: 130, reach: 88.9, ...crossSlide}
     }
   });
+  layouts.horizontalMill = {
+    label: 'Horizontal milling on column', mode: 'milling',
+    geometry: {...shortBed, height: 110, reach: 88.9, ...crossSlide}
+  };
+  const presets = {
+    verticalMill: {label: 'Vertical milling', drawing: 'sherlineLatheMill', spindle: 'Z', mount: 'head'},
+    horizontalMill: {label: 'Horizontal milling on column', drawing: 'horizontalMill', spindle: 'Y', mount: 'head'},
+    lathe: {label: 'Turning with fixed headstock', drawing: 'sherlineLathe', spindle: 'Y', mount: 'cross'},
+    columnLathe: {label: 'Turning with moving headstock', drawing: 'sherlineVertical', spindle: 'Z', mount: 'cross'}
+  };
+  const components = {cross: 'Cross slide', bed: 'Saddle on bed', head: 'Moving headstock'};
+  const axes = 'XYZ';
+
+  function kinematics(id, settings = {}) {
+    const preset = presets[id];
+    const validAxes = Array.isArray(settings?.axes) && settings.axes.length === 3 && [...axes].every(axis => settings.axes.includes(axis));
+    return {
+      axes: validAxes ? [...settings.axes] : [...axes],
+      spindle: typeof settings?.spindle === 'string' && settings.spindle.length === 1 && axes.includes(settings.spindle) ? settings.spindle : preset.spindle,
+      mount: ['fixed', ...Object.keys(components)].includes(settings?.mount) ? settings.mount : preset.mount,
+      input: settings?.input === 'cam' ? 'cam' : 'controller',
+      signs: Array.from({length: 3}, (_, axis) => settings?.signs?.[axis] === -1 ? -1 : 1)
+    };
+  }
+
+  function programAxes(id, settings) {
+    const {axes: drives, signs} = settings;
+    const columnTurning = id === 'columnLathe';
+    const turning = columnTurning || id === 'lathe';
+    const order = id === 'horizontalMill' ? [0, 2, 1] : turning ? [0, columnTurning ? 1 : 2, columnTurning ? 2 : 1] : [0, 1, 2];
+    return {map: order.map(index => axes.indexOf(drives[index])), signs, turning};
+  }
+
+  function toolDirection(id, settings) {
+    return (id === 'horizontalMill' && settings.mount === 'head' ? '+' : '-') + (settings.mount === 'head' || settings.mount === 'fixed' ? settings.spindle : settings.axes[0]);
+  }
+
   const modeFor = id => layouts[id].mode ?? id;
   const views = {Front: [0, 2, 1], Top: [0, 1, 2], Right: [1, 2, 0]};
   const viewNames = [...Object.keys(views), '3D'];
@@ -104,7 +141,12 @@ const CncLayouts = (() => {
       const spindleY = columnY + reach;
       box('structure', [0, columnY, base + (height + 90) / 2], [55, 45, height + 90]);
       box('structure', [0, columnY + reach / 2, spindleZ + 45], [55, reach, 45]);
-      box('spindle', [0, spindleY, spindleZ + 40], [65, 65, 80], 2);
+      const horizontal = id === 'horizontalMill';
+      if (horizontal) {
+        box('spindle', [0, spindleY - 38, spindleZ], [65, 76, 65], 1);
+      } else {
+        box('spindle', [0, spindleY, spindleZ + 40], [65, 65, 80], 2);
+      }
       if (mode === 'vertical') {
         const chuckLength = 18;
         const stockTop = spindleZ - chuckLength;
@@ -121,10 +163,21 @@ const CncLayouts = (() => {
         }
       } else {
         const toolLength = 15;
+        const holderDiameter = holderType === 'ER16' ? 28 : 19;
+        if (horizontal) {
+          const stockCenter = spindleY + holderExtension + toolLength + stockY / 2 + 5;
+          addTable(stockCenter);
+          box('stock', [0, stockCenter, spindleZ], [stockX, stockY, stockZ]);
+          box('structure', [0, stockCenter, (spindleZ - stockZ / 2 + tableTop) / 2],
+            [18, 18, Math.max(1, spindleZ - stockZ / 2 - tableTop)]);
+          box('holder', [0, spindleY + holderExtension / 2, spindleZ],
+            [holderDiameter, holderExtension, holderDiameter], 1);
+          box('tool', [0, spindleY + holderExtension + toolLength / 2, spindleZ], [8, toolLength, 8], 1);
+          return parts;
+        }
         const holderBottom = spindleZ - holderExtension;
         addTable(spindleY);
         box('stock', [0, spindleY, tableTop + stockZ / 2], [stockX, stockY, stockZ]);
-        const holderDiameter = holderType === 'ER16' ? 28 : 19;
         box('holder', [0, spindleY, spindleZ - holderExtension / 2],
           [holderDiameter, holderDiameter, holderExtension], 2);
         box('tool', [0, spindleY, holderBottom - toolLength / 2], [8, 8, toolLength], 2);
@@ -180,7 +233,7 @@ const CncLayouts = (() => {
     return faces.sort((a, b) => a.layer - b.layer || a.order - b.order);
   }
 
-  return {layouts, modeFor, views, viewNames, fields, maxDimension, dimensions, assembly, project, orbit, orbitPoint};
+  return {presets, components, kinematics, programAxes, toolDirection, layouts, modeFor, views, viewNames, fields, maxDimension, dimensions, assembly, project, orbit, orbitPoint};
 })();
 
 if (typeof module !== 'undefined') module.exports = CncLayouts;
