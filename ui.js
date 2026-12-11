@@ -33,7 +33,7 @@ let storage;
 try { storage = globalThis.localStorage; } catch { /* Local storage may be disabled. */ }
 const restored = DdcsSettings.load(storage);
 const compact = window.matchMedia('(max-width: 760px)');
-const drawerIds = ['program-panel', 'setup-panel', 'display-panel'];
+const drawerIds = ['program-panel', 'setup-panel', 'display-panel', 'layout-panel'];
 const machineProfiles = [];
 if (Array.isArray(restored.machineProfiles)) {
   for (const profile of restored.machineProfiles) {
@@ -81,7 +81,7 @@ function persist() {
     return [id, control.type === 'checkbox' ? control.checked : control.value];
   }));
   DdcsSettings.store(storage, {
-    values, machineProfiles, machineIndex, planningTab: byId('planning-tabs').dataset.active, primitives: primitiveSettings, primitiveType: byId('primitive-type').value, editorWidth: Number(byId('editor-splitter').getAttribute('aria-valuenow')), fileName, time: currentTime, activeView, details: byId('reversal-details').open,
+    values, machineProfiles, machineIndex, layoutSettings, planningTab: byId('planning-tabs').dataset.active, primitives: primitiveSettings, primitiveType: byId('primitive-type').value, editorWidth: Number(byId('editor-splitter').getAttribute('aria-valuenow')), fileName, time: currentTime, activeView, details: byId('reversal-details').open,
     drawers: Object.fromEntries(drawerIds.map(id => [id, byId(id).open])),
     compactDrawers: compact.matches,
     axes: axisRows.map(({start, gap, preload}) => [start.value, gap.value, preload.value]),
@@ -1668,6 +1668,99 @@ byId('export').addEventListener('click', () => {
   rows.unshift('time_s,line,command_x,command_y,command_z,table_x,table_y,table_z');
   downloadText(rows.join('\n') + '\n', 'ddcs-simulation.csv', 'text/csv');
 });
+const layoutType = byId('layout-type');
+const layoutView = byId('layout-view');
+const layoutFields = byId('layout-fields');
+const layoutMessage = byId('layout-message');
+const layoutPreview = byId('layout-preview');
+const layoutSettings = {dimensions: {}};
+for (const [id, {label}] of Object.entries(CncLayouts.layouts)) {
+  layoutType.add(new Option(label, id));
+  layoutSettings.dimensions[id] = CncLayouts.dimensions(id, restored.layoutSettings?.dimensions?.[id]);
+}
+for (const view of Object.keys(CncLayouts.views)) layoutView.add(new Option(view, view));
+layoutType.value = Object.hasOwn(CncLayouts.layouts, restored.layoutSettings?.type) ?
+  restored.layoutSettings.type : 'milling';
+layoutView.value = Object.hasOwn(CncLayouts.views, restored.layoutSettings?.view) ?
+  restored.layoutSettings.view : 'Front';
+
+function drawLayout() {
+  const {type, view, dimensions} = layoutSettings;
+  const parts = CncLayouts.project(CncLayouts.assembly(type, dimensions[type]), view);
+  const left = Math.min(...parts.map(p => p.x - p.width / 2));
+  const top = Math.min(...parts.map(p => p.y - p.height / 2));
+  const width = Math.max(...parts.map(p => p.x + p.width / 2)) - left;
+  const height = Math.max(...parts.map(p => p.y + p.height / 2)) - top;
+  const scale = Math.min(350 / width, 204 / height);
+  const x = value => 210 + (value - left - width / 2) * scale;
+  const y = value => 122 + (value - top - height / 2) * scale;
+  layoutPreview.replaceChildren();
+  layoutPreview.setAttribute('viewBox', '0 0 420 268');
+  layoutPreview.setAttribute('aria-label', CncLayouts.layouts[type].label + ', ' + view.toLowerCase() + ' view');
+  for (const part of parts) {
+    const w = part.width * scale, h = part.height * scale;
+    const shape = part.round ? {cx: x(part.x), cy: y(part.y), rx: w / 2, ry: h / 2} :
+      {x: x(part.x) - w / 2, y: y(part.y) - h / 2, width: w, height: h};
+    svgNode(layoutPreview, part.round ? 'ellipse' : 'rect', {...shape, class: part.kind});
+  }
+  const [horizontal, vertical] = CncLayouts.views[view].map(axis => 'XYZ'[axis]);
+  svgNode(layoutPreview, 'path', {d: 'M 22 248 H 48 m -4 -3 l 4 3 -4 3 M 22 248 V 222 m -3 4 l 3 -4 3 4'});
+  svgNode(layoutPreview, 'text', {x: 54, y: 252}, '+' + horizontal);
+  svgNode(layoutPreview, 'text', {x: 15, y: 216}, '+' + vertical);
+}
+
+function showLayoutFields() {
+  const {type, dimensions} = layoutSettings;
+  layoutFields.replaceChildren();
+  layoutMessage.textContent = '';
+  for (const [key, value] of Object.entries(dimensions[type])) {
+    const label = document.createElement('label');
+    label.textContent = CncLayouts.fields[key][0];
+    const input = document.createElement('input');
+    input.type = 'text';
+    input.inputMode = 'decimal';
+    input.value = value;
+    label.append(input);
+    layoutFields.append(label);
+    input.addEventListener('keydown', event => {
+      if (event.key === 'Enter') { event.preventDefault(); input.blur(); }
+    });
+    input.addEventListener('input', () => {
+      const number = DdcsSettings.decimal(input.value);
+      const valid = Number.isFinite(number) && number >= 0.1 && number <= 10000;
+      input.setAttribute('aria-invalid', String(!valid));
+      layoutMessage.textContent = layoutFields.querySelector('[aria-invalid="true"]') ?
+        'Enter dimensions from 0.1 to 10,000 mm. The drawing keeps the last valid value.' : '';
+      if (!valid) return;
+      dimensions[type][key] = number;
+      drawLayout();
+    });
+  }
+  byId('layout-axes').textContent = {
+    milling: 'X and Y move the table. Z moves the spindle and cutter.',
+    lathe: 'X moves the tool radially. Y moves the tool along the fixed spindle.',
+    vertical: 'X moves the tool radially. Z moves the spindle and workpiece.'
+  }[type];
+  drawLayout();
+}
+
+layoutType.addEventListener('change', () => {
+  layoutSettings.type = layoutType.value;
+  showLayoutFields();
+});
+layoutView.addEventListener('change', () => {
+  layoutSettings.view = layoutView.value;
+  drawLayout();
+});
+byId('layout-reset').addEventListener('click', () => {
+  layoutSettings.dimensions[layoutSettings.type] = CncLayouts.dimensions(layoutSettings.type);
+  showLayoutFields();
+  persist();
+});
+layoutSettings.type = layoutType.value;
+layoutSettings.view = layoutView.value;
+showLayoutFields();
+
 restore();
 updatePlanningLayout();
 if (!restored.values?.['command-set'] && restored.values?.['ddcs-commands']) byId('command-set').value = 'ddcs';

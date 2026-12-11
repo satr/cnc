@@ -4,14 +4,15 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>CNC Toolpath Simulator</title>
-  <link rel="stylesheet" href="style.css?v=path-comparison">
+  <link rel="stylesheet" href="style.css?v=machine-layout">
   <script defer src="model.js?v=machine-profiles"></script>
   <script defer src="view.js?v=path-comparison"></script>
   <script defer src="settings.js"></script>
   <script defer src="primitives.js?v=cut-direction"></script>
   <script defer src="machine.js?v=machine-profiles"></script>
   <script defer src="physics.js?v=long-physics"></script>
-  <script defer src="ui.js?v=experimental-physics"></script>
+  <script defer src="layouts.js"></script>
+  <script defer src="ui.js?v=machine-layout"></script>
 </head>
 <body>
   <main>
@@ -132,6 +133,7 @@ M30</textarea>
         <button id="primitives-tab" type="button" role="tab" aria-controls="primitives-panel">NC primitives</button>
         <button id="setup-tab" type="button" role="tab" aria-controls="setup-panel">Backlash</button>
         <button id="machine-tab" type="button" role="tab" aria-controls="machine-panel">Machine model</button>
+        <button id="layout-tab" type="button" role="tab" aria-controls="layout-panel">Machine layout</button>
       </div>
       <details id="primitives-panel" class="control-card">
         <summary>NC primitives</summary>
@@ -206,6 +208,30 @@ M30</textarea>
         <button id="machine-apply" type="button">Apply to preview</button>
         <output id="machine-message" role="status"></output>
         <p id="machine-estimate" role="status"></p>
+      </details>
+      <details id="layout-panel" class="control-card">
+        <summary>Machine layout</summary>
+        <div class="machine-layout-workspace">
+          <div>
+            <label>Configuration <select id="layout-type"></select></label>
+            <p id="layout-axes"></p>
+            <fieldset>
+              <legend>Reference geometry (mm)</legend>
+              <div id="layout-fields"></div>
+            </fieldset>
+            <button type="button" id="layout-reset">Reset dimensions</button>
+            <p id="layout-message" role="status"></p>
+          </div>
+          <div>
+            <label>View <select id="layout-view"></select></label>
+            <svg id="layout-preview" role="img"></svg>
+            <div class="layout-key">
+              <span class="structure">Frame</span><span class="spindle">Spindle</span>
+              <span class="stock">Workpiece</span><span class="tool">Tool</span>
+            </div>
+            <p>Schematic at the reference position. Dimensions affect this drawing only.</p>
+          </div>
+        </div>
       </details>
       </div>
     </form>
