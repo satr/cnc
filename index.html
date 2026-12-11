@@ -4,15 +4,15 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>CNC Toolpath Simulator</title>
-  <link rel="stylesheet" href="style.css?v=layout-orbit">
+  <link rel="stylesheet" href="style.css?v=layout-fixtures">
   <script defer src="model.js?v=machine-profiles"></script>
   <script defer src="view.js?v=path-comparison"></script>
   <script defer src="settings.js"></script>
   <script defer src="primitives.js?v=cut-direction"></script>
   <script defer src="machine.js?v=machine-profiles"></script>
   <script defer src="physics.js?v=long-physics"></script>
-  <script defer src="layouts.js?v=layout-orbit"></script>
-  <script defer src="ui.js?v=layout-orbit"></script>
+  <script defer src="layouts.js?v=layout-fixtures"></script>
+  <script defer src="ui.js?v=layout-fixtures"></script>
 </head>
 <body>
   <main>
@@ -228,14 +228,14 @@ M30</textarea>
           <div>
             <label>View <select id="layout-view"></select></label>
             <div id="layout-orbit" hidden>
-              <label>Azimuth <input id="layout-azimuth" type="range" min="-180" max="180" value="35"></label>
-              <label>Elevation <input id="layout-elevation" type="range" min="0" max="90" value="30"></label>
+              <label>Horizontal rotation (°) <input id="layout-azimuth" type="range" min="-180" max="180" value="35"></label>
+              <label>Viewing angle above table (°) <input id="layout-elevation" type="range" min="0" max="90" value="30"></label>
               <button id="layout-orbit-reset" type="button">Reset 3D view</button>
             </div>
             <svg id="layout-preview" role="img"></svg>
             <div class="layout-key">
               <span class="structure">Frame</span><span class="table">Table</span><span class="spindle">Spindle</span>
-              <span id="layout-holder-key" class="holder">Collet holder</span><span class="stock">Workpiece</span><span class="tool">Tool</span>
+              <span id="layout-holder-key" class="holder">Collet holder</span><span id="layout-chuck-key" class="chuck">Chuck</span><span id="layout-post-key" class="post">Tool post</span><span class="stock">Workpiece</span><span class="tool">Tool</span>
             </div>
             <p>Schematic at the reference position. Dimensions affect this drawing only.</p>
           </div>

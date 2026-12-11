@@ -263,7 +263,10 @@ path.diagram-plunge { fill: none; stroke: #cbb5f7; stroke-width: 1.35; }
 #layout-panel .table { color: #b6a4e3; }
 
 #layout-panel .holder { color: #ef9ed4; }
-#layout-preview polygon { fill: currentColor; fill-opacity: .83; stroke: #111d29; stroke-width: .4; }
+#layout-preview polygon { fill: currentColor; fill-opacity: 1; stroke: #111d29; stroke-width: .4; }
 #layout-orbit:not([hidden]) { display: flex; flex-wrap: wrap; align-items: end; gap: .5rem; }
 #layout-orbit label { display: grid; }
 #layout-holder-label[hidden], #layout-holder-key[hidden] { display: none; }
+
+#layout-panel .chuck { color: #638eaf; }
+#layout-panel .post { color: #919aa9; }

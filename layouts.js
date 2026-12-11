@@ -13,7 +13,7 @@ const CncLayouts = (() => {
   Object.assign(layouts, {
     sherlineMill: {
       label: 'Sherline 5400 / 5410 mill', mode: 'milling',
-      geometry: {depth: 304.8, height: 219.2, reach: 88.9, tableX: 330.2, tableY: 69.85, tableZ: 16}
+      geometry: {depth: 304.8, height: 229.2, reach: 88.9, tableX: 330.2, tableY: 69.85, tableZ: 16}
     },
     sherlineLathe: {
       label: 'Sherline short-bed lathe + 60880', mode: 'lathe',
@@ -25,7 +25,7 @@ const CncLayouts = (() => {
     },
     sherlineVertical: {
       label: 'Sherline mill-column turning + 60880', mode: 'vertical',
-      geometry: {...shortBed, reach: 88.9, ...crossSlide}
+      geometry: {...shortBed, height: 130, reach: 88.9, ...crossSlide}
     }
   });
   const modeFor = id => layouts[id].mode ?? id;
@@ -38,12 +38,16 @@ const CncLayouts = (() => {
     height: ['Spindle height above base', 220],
     reach: ['Spindle offset from column along Y', 135],
     diameter: ['Workpiece diameter', 50],
+    stockX: ['Workpiece width (X)', 45],
+    stockY: ['Workpiece depth (Y)', 35],
+    stockZ: ['Workpiece height (Z)', 35],
     length: ['Workpiece length', 65],
     gap: ['Tool clearance at reference position', 15],
     holderExtension: ['ER holder projection below spindle', 40],
-    tableX: ['Table size (X)', 0],
-    tableY: ['Table size (Y)', 0],
-    tableZ: ['Table thickness', 0]
+    tableX: ['Table size (X)', 203.2],
+    tableY: ['Table size (Y)', 69.85],
+    tableZ: ['Table thickness', 21.59],
+    saddle: ['Cross slide lift above base', 10]
   };
 
   function maxDimension(key) {
@@ -53,9 +57,14 @@ const CncLayouts = (() => {
   function dimensions(id, values = {}) {
     const geometry = layouts[id].geometry;
     return Object.fromEntries(Object.entries(fields)
-      .filter(([key]) => (key !== 'reach' || modeFor(id) !== 'lathe') &&
-        (!key.startsWith('table') || geometry) && (key !== 'holderExtension' || modeFor(id) === 'milling') &&
-        (key !== 'gap' || modeFor(id) !== 'milling' || !geometry))
+      .filter(([key]) => {
+        const milling = modeFor(id) === 'milling';
+        if (key === 'reach') return modeFor(id) !== 'lathe';
+        if (['stockX', 'stockY', 'stockZ', 'holderExtension'].includes(key)) return milling;
+        if (key === 'diameter' || key === 'length') return !milling;
+        if (key === 'gap') return !milling;
+        return true;
+      })
       .map(([key, [, fallback]]) => {
         const value = values?.[key];
         return [key, Number.isFinite(value) && value >= 0.1 && value <= maxDimension(key) ? value :
@@ -64,39 +73,57 @@ const CncLayouts = (() => {
   }
 
   function assembly(id, values, holderType) {
-    const {width, depth, base, height, reach, diameter, length, gap, holderExtension, tableX, tableY, tableZ} = dimensions(id, values);
+    const {width, depth, base, height, reach, diameter, length, gap,
+      stockX, stockY, stockZ, holderExtension, tableX, tableY, tableZ, saddle} = dimensions(id, values);
     const parts = [];
-    const box = (kind, center, size, axis) => parts.push({kind, center, size, axis});
-    box('structure', [0, 0, base / 2], [width, depth, base]);
+    const box = (kind, center, size, axis, layer = 2) => parts.push({kind, center, size, axis, layer});
+    box('structure', [0, 0, base / 2], [width, depth, base], undefined, 0);
     const spindleZ = base + height;
+    const tableTop = base + saddle + tableZ;
     const mode = modeFor(id);
+
+    function addTable(y, lift = saddle) {
+      box('structure', [0, y, base + lift / 2], [Math.min(width, tableX), tableY * .75, lift], undefined, 1);
+      box('table', [0, y, base + lift + tableZ / 2], [tableX, tableY, tableZ], undefined, 1);
+    }
+
     if (mode === 'lathe') {
       const face = -depth / 4;
+      const tableYCenter = face + length * .75;
+      const postX = Math.min(diameter / 2 + gap + 10, tableX * .4);
+      const postHeight = Math.max(8, spindleZ - tableTop + 3);
+      addTable(tableYCenter);
       box('structure', [0, -depth * .375, base + height / 2], [width * .5, depth * .25, height]);
-      box('spindle', [0, face - 20, spindleZ], [70, 40, 70], 1);
+      box('spindle', [0, face - 32, spindleZ], [66, 36, 66], 1);
+      box('chuck', [0, face - 7, spindleZ], [58, 14, 58], 1);
       box('stock', [0, face + length / 2, spindleZ], [diameter, length, diameter], 1);
-      if (tableZ) box('table', [0, face + length * .75, base + tableZ / 2], [tableX, tableY, tableZ]);
-      box('tool', [diameter / 2 + gap + 20, face + length * .75, spindleZ], [40, 12, 12]);
+      box('post', [postX, tableYCenter, tableTop + postHeight / 2], [20, 20, postHeight]);
+      box('tool', [postX - 11, tableYCenter, tableTop + postHeight - 3], [16, 6, 6]);
     } else {
       const columnY = -depth * .4;
       const spindleY = columnY + reach;
       box('structure', [0, columnY, base + (height + 90) / 2], [55, 45, height + 90]);
       box('structure', [0, columnY + reach / 2, spindleZ + 45], [55, reach, 45]);
       box('spindle', [0, spindleY, spindleZ + 40], [65, 65, 80], 2);
-      if (tableZ) box('table', [0, spindleY, base + tableZ / 2], [tableX, tableY, tableZ]);
       if (mode === 'vertical') {
-        box('stock', [0, spindleY, spindleZ - length / 2], [diameter, diameter, length], 2);
-        box('tool', [diameter / 2 + gap + 20, spindleY, spindleZ - length * .75], [40, 12, 12]);
+        const chuckLength = 18;
+        const stockTop = spindleZ - chuckLength;
+        const postY = spindleY + diameter / 2 + gap;
+        const postHeight = Math.max(12, stockTop - length * .85 - tableTop);
+        const spacing = Math.min(42, tableX / 3);
+        const postWidth = Math.min(22, spacing * .65);
+        addTable(postY);
+        box('chuck', [0, spindleY, spindleZ - chuckLength / 2], [62, 62, chuckLength], 2);
+        box('stock', [0, spindleY, stockTop - length / 2], [diameter, diameter, length], 2);
+        for (const x of [-spacing, 0, spacing]) {
+          box('post', [x, postY, tableTop + postHeight / 2], [postWidth, 20, postHeight]);
+          box('tool', [x, postY - 12, tableTop + postHeight - 3], [6, 20, 6]);
+        }
       } else {
         const toolLength = 15;
         const holderBottom = spindleZ - holderExtension;
-        const top = tableZ ? base + tableZ + length : holderBottom - toolLength - gap;
-        if (!tableZ && top - length > base) {
-          const supportHeight = top - length - base;
-          box('structure', [0, spindleY, base + supportHeight / 2],
-            [Math.max(60, diameter + 10), Math.max(60, diameter + 10), supportHeight]);
-        }
-        box('stock', [0, spindleY, top - length / 2], [diameter, diameter, length], 2);
+        addTable(spindleY);
+        box('stock', [0, spindleY, tableTop + stockZ / 2], [stockX, stockY, stockZ]);
         const holderDiameter = holderType === 'ER16' ? 28 : 19;
         box('holder', [0, spindleY, spindleZ - holderExtension / 2],
           [holderDiameter, holderDiameter, holderExtension], 2);
@@ -108,10 +135,10 @@ const CncLayouts = (() => {
 
   function project(parts, view) {
     const [u, v, depth] = views[view];
-    return parts.map(({kind, center, size, axis}) => ({
-      kind, x: center[u], y: -center[v], width: size[u], height: size[v],
+    return parts.map(({kind, center, size, axis, layer}) => ({
+      kind, layer, x: center[u], y: -center[v], width: size[u], height: size[v],
       round: axis === depth, order: (view === 'Front' ? -center[depth] : center[depth]) + size[depth] / 2
-    })).sort((a, b) => a.order - b.order);
+    })).sort((a, b) => view === 'Top' ? a.layer - b.layer || a.order - b.order : a.order - b.order);
   }
 
   function orbitPoint([x, y, z], azimuth, elevation) {
@@ -127,7 +154,7 @@ const CncLayouts = (() => {
 
   function orbit(parts, azimuth, elevation) {
     const faces = [];
-    for (const {kind, center, size, axis} of parts) {
+    for (const {kind, center, size, axis, layer} of parts) {
       const along = axis ?? 2;
       const u = (along + 1) % 3, v = (along + 2) % 3;
       const section = axis === undefined ? [[-1, -1], [1, -1], [1, 1], [-1, 1]] :
@@ -147,10 +174,10 @@ const CncLayouts = (() => {
       const centerDepth = orbitPoint(center, azimuth, elevation)[2];
       for (const points of surfaces) {
         const order = points.reduce((sum, point) => sum + point[2], 0) / points.length;
-        if (order > centerDepth + 1e-8) faces.push({kind, points, order});
+        if (order > centerDepth + 1e-8) faces.push({kind, points, order, layer});
       }
     }
-    return faces.sort((a, b) => a.order - b.order);
+    return faces.sort((a, b) => a.layer - b.layer || a.order - b.order);
   }
 
   return {layouts, modeFor, views, viewNames, fields, maxDimension, dimensions, assembly, project, orbit, orbitPoint};

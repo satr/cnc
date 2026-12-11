@@ -1676,7 +1676,7 @@ const layoutPreview = byId('layout-preview');
 const layoutHolder = byId('layout-holder');
 const layoutAzimuth = byId('layout-azimuth');
 const layoutElevation = byId('layout-elevation');
-const layoutSettings = {version: 2, dimensions: {}, holders: {}};
+const layoutSettings = {version: 3, dimensions: {}, holders: {}};
 const savedLayout = restored.layoutSettings;
 for (const control of [layoutAzimuth, layoutElevation]) {
   const saved = savedLayout?.[control.id];
@@ -1689,6 +1689,10 @@ for (const [id, {label}] of Object.entries(CncLayouts.layouts)) {
   if (id === 'sherlineVertical' && !savedLayout?.version) {
     if (saved.width === 260) delete saved.width;
     if (saved.depth === 304.8) delete saved.depth;
+  }
+  if ((savedLayout?.version ?? 0) < 3) {
+    if (id === 'sherlineMill' && saved.height === 219.2) delete saved.height;
+    if (id === 'sherlineVertical' && saved.height === 220) delete saved.height;
   }
   layoutSettings.dimensions[id] = CncLayouts.dimensions(id, saved);
   layoutSettings.holders[id] = savedLayout?.holders?.[id] === 'ER16' ? 'ER16' : 'ER11';
@@ -1748,6 +1752,8 @@ function showLayoutFields() {
   const milling = CncLayouts.modeFor(type) === 'milling';
   byId('layout-holder-label').hidden = !milling;
   byId('layout-holder-key').hidden = !milling;
+  byId('layout-chuck-key').hidden = milling;
+  byId('layout-post-key').hidden = milling;
   layoutHolder.value = layoutSettings.holders[type];
   layoutFields.replaceChildren();
   layoutMessage.textContent = '';
