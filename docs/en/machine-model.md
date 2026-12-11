@@ -26,8 +26,16 @@ The simulator keeps the programmed XY/Z path and applies axis limits to each coo
 
 ## Physics engine research
 
-This version uses the project's Apache-2.0 JavaScript and adds no third-party physics code. The analytical model keeps the static site small and makes the drive calculations reproducible. It assumes three screw-driven Cartesian axes.
+Drive timing uses the project's Apache-2.0 JavaScript. The analytical model assumes three screw-driven Cartesian axes. Rapier axis dynamics is an optional browser backend.
 
 For a future rigid-body or collision layer, Rapier provides Apache-2.0 JavaScript/WebAssembly bindings. Bullet's core uses the zlib license, and its repository identifies separately licensed extras. The Ammo.js browser port also uses zlib. Before distributing an engine build, review the exact version, bundled dependencies and required notices. [Rapier documentation](https://www.rapier.rs/docs/) · [Bullet license](https://github.com/bulletphysics/bullet3/blob/master/LICENSE.txt) · [Ammo.js license details](https://github.com/kripken/ammo.js/blob/main/README.md)
 
 [Documentation index](../README.md)
+
+## Rapier axis dynamics
+
+In **Simulation**, select **Rapier axis dynamics** and apply the saved profile to the preview. The drive plan supplies the reference. Rapier advances three independent, guided dynamic bodies at a fixed timestep. A position and velocity controller applies force up to the profile's torque-derived and acceleration limits. The table path and CSV show the response, and the reported position error compares it with the reference at the same time. Playback holds the final command for one second so you can inspect the stop.
+
+Enter the datasheet motor torque in N·m and use the experimentally observed acceleration or an appropriate lower limit. Holding torque is a stationary specification. The model uses a constant available torque and does not predict missed steps, electrical behavior, or torque drop at higher speed. The axis speed field is in mm/s.
+
+The optional mode fetches the official Apache-2.0 Rapier browser module (version 0.21.0) from jsDelivr and checks its SHA-384 digest. It does not send any program or machine-profile data to the CDN. Drive timing and ordinary playback work without that download. [Rapier package](https://www.npmjs.com/package/@dimforge/rapier3d-compat/v/0.21.0)

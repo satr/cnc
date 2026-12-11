@@ -27,7 +27,7 @@ const compactViewNames = {front:'Front', top:'Top', right:'Right', orbit:'3D'};
 const viewModes = Object.keys(viewNames);
 const axisColors = ['#fa988b', '#a8d690', '#8bc6ff'];
 const toolRotationIds = ['tool-rotation-x', 'tool-rotation-y', 'tool-rotation-z'];
-const fields = ['line-numbers', 'line-descriptions', 'command-set', 'rapid', 'speed', 'mechanics', 'grid-x', 'grid-y', 'grid-z', 'axis-arrows', 'tool', 'show-status', 'machine-enabled',
+const fields = ['line-numbers', 'line-descriptions', 'command-set', 'rapid', 'speed', 'mechanics', 'grid-x', 'grid-y', 'grid-z', 'axis-arrows', 'tool', 'show-status', 'machine-enabled', 'machine-mode',
   'grid-step', 'tool-direction', ...toolRotationIds];
 let storage;
 try { storage = globalThis.localStorage; } catch { /* Local storage may be disabled. */ }
@@ -48,6 +48,7 @@ let activeView = Number.isInteger(restored.activeView) && viewModes[restored.act
   restored.activeView : viewModes.indexOf('top');
 let result, worldLow, worldHigh, grid, toolHeight, toolShape, currentTime = 0, frame = null, lastFrame;
 let showProgress = false;
+let previewRequest = 0;
 let fileHandle, fileName = typeof restored.fileName === 'string' ? restored.fileName : '';
 const panels = viewModes.map(createPanel);
 const viewTabs = panels.map((panel, index) => {
@@ -472,6 +473,7 @@ const editorSnapshot = () => ({text: program.value, start: program.selectionStar
 let editorState = editorSnapshot();
 
 function refreshEditor() {
+  previewRequest++;
   pause();
   refreshProgramLines();
   byId('program-error').hidden = true;
@@ -646,8 +648,9 @@ function tick(timestamp) {
   if (currentTime < total) frame = requestAnimationFrame(tick);
   else { pause(); persist(); }
 }
-function run(event, time) {
+async function run(event, time) {
   event?.preventDefault();
+  const request = ++previewRequest;
   pause();
   showProgress = false;
   previewedSource = program.value;
@@ -656,18 +659,38 @@ function run(event, time) {
   programError.hidden = true;
   const mechanics = byId('mechanics').checked;
   const machine = byId('machine-enabled').checked ? machineProfiles[machineIndex] : null;
+  const physical = machine && byId('machine-mode').value === 'physics';
+  const gap = axisRows.map(row => mechanics ? DdcsSettings.decimal(row.gap.value) : 0);
+  const preload = axisRows.map(row => Number(row.preload.value));
   byId('machine-estimate').textContent = '';
   try {
-    result = DdcsModel.simulate(byId('program').value, {
+    const preview = DdcsModel.simulate(program.value, {
       start: axisRows.map(row => DdcsSettings.decimal(row.start.value)),
-      gap: axisRows.map(row => mechanics ? DdcsSettings.decimal(row.gap.value) : 0),
-      preload: axisRows.map(row => Number(row.preload.value)),
+      gap,
+      preload,
       countInitialReversal: mechanics,
       motionPlanner: machine ? CncMachine.planner(machine) : undefined,
       rapid: DdcsSettings.decimal(byId('rapid').value)
     });
-    result.mechanics = mechanics;
-    result.readout = DdcsView.motionReadout(result.samples, mechanics ? 'table' : 'command');
+    const plannedTime = preview.samples.at(-1).time;
+    if (physical) {
+      byId('status').textContent = 'Calculating Rapier axis dynamics…';
+      for (const id of ['timeline', 'play', 'restart', 'finish', 'export']) byId(id).disabled = true;
+      const engine = await CncPhysics.loadEngine();
+      if (request !== previewRequest) return;
+      const limits = CncMachine.names.map(axis => CncMachine.axisLimits(machine.axes[axis]));
+      const samples = await CncPhysics.simulate(engine, preview.samples, machine, limits, DdcsView.atTime, gap, preload,
+        {cancelled: () => request !== previewRequest});
+      if (request !== previewRequest || !samples) return;
+      preview.samples = samples;
+      preview.maximumError = samples.reduce((peak, sample) => Math.max(peak,
+        Math.hypot(...sample.table.map((value, i) => value - sample.command[i]))), 0);
+      const final = samples.at(-1);
+      preview.endpointError = final.table.map((value, i) => value - final.command[i]);
+    }
+    result = preview;
+    result.mechanics = mechanics || Boolean(physical);
+    result.readout = DdcsView.motionReadout(result.samples, result.mechanics ? 'table' : 'command');
     result.lines = DdcsModel.programLines(program.value);
     result.sourceLines = program.value.split(/\r?\n/);
     worldLow = [Infinity, Infinity, Infinity];
@@ -684,18 +707,20 @@ function run(event, time) {
     toolHeight = Math.max(0.001, ...worldHigh.map((value, i) => value - worldLow[i])) * 0.12;
     updateTool();
     const estimate = result.samples.at(-1).time.toFixed(2);
-    byId('status').textContent = machine ? 'Program loaded · Machine timing' : 'Program loaded.';
+    byId('status').textContent = physical ? 'Program loaded · Rapier axis dynamics' :
+      machine ? 'Program loaded · Machine timing' : 'Program loaded.';
     if (machine) {
-      byId('machine-estimate').textContent = machine.name + ' · Machine estimate: ' + estimate +
+      byId('machine-estimate').textContent = machine.name + (physical ? ' · Drive plan: ' + plannedTime.toFixed(2) + ' s · With 1 s hold: ' : ' · Machine estimate: ') + estimate +
         ' s · Ideal programmed time: ' + result.nominalDuration.toFixed(2) + ' s.';
     }
     const count = result.reversals.length;
-    byId('summary').textContent = count + (count === 1 ? ' axis reversal.' : ' axis reversals.') + (mechanics ? ' Peak paired position error ' +
+    byId('summary').textContent = count + (count === 1 ? ' axis reversal.' : ' axis reversals.') + (result.mechanics ? ' Peak paired position error ' +
       result.maximumError.toFixed(3) + ' mm. Endpoint error (table minus programmed) ' +
       result.endpointError.map((value, i) => letters[i] + ' ' + value.toFixed(3)).join(', ') + ' mm.' : '');
     byId('reversals').textContent = result.reversals.map(event =>
       'Line ' + event.line + ' · ' + event.axis + ' · ' + event.time.toFixed(3) + ' s').join('\n');
   } catch (error) {
+    if (request !== previewRequest) return;
     result = undefined;
     byId('status').textContent = error.message;
     programError.textContent = error.message;
@@ -902,14 +927,14 @@ byId('machine-save').addEventListener('click', () => {
     machineMessage.textContent = error.message;
   }
 });
-byId('machine-apply').addEventListener('click', () => {
+byId('machine-apply').addEventListener('click', async () => {
   try {
     const draft = readMachineProfile();
     if (JSON.stringify(draft) !== JSON.stringify(machineProfiles[machineIndex])) {
       machineMessage.textContent = 'Save profile changes before applying them to playback.';
       return;
     }
-    run();
+    await run();
     machineMessage.textContent = byId('machine-enabled').checked ? '' : 'Machine timing is off.';
   } catch (error) {
     machineMessage.textContent = error.message;

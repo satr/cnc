@@ -10,7 +10,8 @@
   <script defer src="settings.js"></script>
   <script defer src="primitives.js?v=cut-direction"></script>
   <script defer src="machine.js?v=machine-profiles"></script>
-  <script defer src="ui.js?v=machine-profiles"></script>
+  <script defer src="physics.js?v=rapier-drive"></script>
+  <script defer src="ui.js?v=rapier-drive"></script>
 </head>
 <body>
   <main>
@@ -23,7 +24,7 @@
       </div>
       <div class="legend" aria-label="Toolpath legend">
         <div class="legend-item"><span id="command-legend" class="legend-command">Programmed path</span><span data-help="The path commanded by the NC program. The blue line is dashed when the backlash model is enabled."></span></div>
-        <div id="model-legend" class="legend-item" hidden><span class="legend-model">Modeled table path</span><span data-help="The predicted table motion based on the configured backlash and starting approach. The amber line shows a simulation, with no position measurements from the machine."></span></div>
+        <div id="model-legend" class="legend-item" hidden><span class="legend-model">Modeled table path</span><span data-help="The predicted table motion from backlash, Rapier axis dynamics, or both. The amber line shows a simulation, with no position measurements from the machine."></span></div>
         <div id="progress-legend" class="progress-legend" hidden>
           <div class="legend-item"><span class="legend-traveled">Traveled</span></div>
           <div class="legend-item"><span class="legend-remaining">Remaining</span></div>
@@ -181,6 +182,13 @@ M30</textarea>
         <summary>Machine model</summary>
         <p>Estimate how screw drives, moving mass and axis limits affect program time. The example profile uses illustrative values.</p>
         <label><input id="machine-enabled" type="checkbox"> Use machine model for playback</label>
+        <label>Simulation
+          <select id="machine-mode">
+            <option value="timing">Drive timing</option>
+            <option value="physics">Rapier axis dynamics</option>
+          </select>
+        </label>
+        <span data-help="Rapier calculates how motor-driven axes follow the command path. The engine is downloaded on first use. Your NC program and profiles remain in this browser."></span>
         <div class="machine-profile-actions">
           <label>Saved profile <select id="machine-profile"></select></label>
           <button id="machine-new" type="button">New from example</button>
