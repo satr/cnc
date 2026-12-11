@@ -8,6 +8,7 @@
 | Open, edit, play and save an NC program | [Using the simulator](en/using-the-simulator.md) |
 | Generate facing passes, contours or holes | [NC primitives](en/primitives.md) |
 | Save a machine profile or estimate physical drive timing | [Machine model](en/machine-model.md) |
+| Understand the proposed milling and turning layouts | [Machine configurations](en/machine-configurations.md) |
 | Check whether a program can be previewed | [G-code and limits](en/g-code.md) |
 
 ## Translations

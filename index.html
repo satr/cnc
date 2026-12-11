@@ -11,7 +11,7 @@
   <script defer src="primitives.js?v=cut-direction"></script>
   <script defer src="machine.js?v=machine-profiles"></script>
   <script defer src="physics.js?v=long-physics"></script>
-  <script defer src="ui.js?v=physics-only"></script>
+  <script defer src="ui.js?v=experimental-physics"></script>
 </head>
 <body>
   <main>
@@ -189,10 +189,10 @@ M30</textarea>
         <label>Simulation
           <select id="machine-mode">
             <option value="timing">Drive timing</option>
-            <option value="physics">Physics simulation</option>
+            <option value="physics">Physics simulation (experimental)</option>
           </select>
         </label>
-        <span data-help="Physics simulation calculates how motor-driven axes follow the command path. The engine is downloaded on first use. Your NC program and profiles remain in this browser."></span>
+        <span data-help="This experimental mode estimates how motor-driven axes follow the command path. It can overshoot and does not predict missed steps. The engine is downloaded on first use. Your NC program and profiles remain in this browser."></span>
         <div class="machine-profile-actions">
           <label>Saved profile <select id="machine-profile"></select></label>
           <button id="machine-new" type="button">New from example</button>

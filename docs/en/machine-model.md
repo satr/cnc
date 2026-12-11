@@ -32,13 +32,15 @@ For a future rigid-body or collision layer, Rapier provides Apache-2.0 JavaScrip
 
 [Documentation index](../README.md)
 
-## Physics simulation
+## Experimental physics simulation
 
-In **Simulation**, select **Physics simulation** and apply the saved profile to the preview. The drive plan supplies the reference. The physics engine advances three independent, guided dynamic bodies at a fixed timestep. A position and velocity controller applies force up to the profile's torque-derived and acceleration limits. The table path and CSV show the response, and the reported position error compares it with the reference at the same time. Playback holds the final command for one second so you can inspect the stop.
+In **Simulation**, select **Physics simulation (experimental)** and apply the saved profile to the preview. The drive plan supplies the reference. The physics engine advances three independent, guided dynamic bodies at a fixed timestep. A position and velocity controller applies force up to the profile's torque-derived and acceleration limits. The table path and CSV show the response, and the reported position error compares it with the reference at the same time. Playback holds the final command for one second so you can inspect the stop.
 
 Enter the datasheet motor torque in N·m and use the experimentally observed acceleration or an appropriate lower limit. Holding torque is a stationary specification. The model uses a constant available torque and does not predict missed steps, electrical behavior, or torque drop at higher speed. The axis speed field is in mm/s.
 
 The optional mode fetches the official Apache-2.0 Rapier browser module (version 0.21.0) from jsDelivr and checks its SHA-384 digest. It does not send any program or machine-profile data to the CDN. Drive timing and ordinary playback work without that download. [Rapier package](https://www.npmjs.com/package/@dimforge/rapier3d-compat/v/0.21.0)
+
+The current controller in the simulation can overshoot during force- or acceleration-limited braking. Treat the response as experimental and use **Drive timing** for a straightforward estimate against configured axis limits. The physical response requires calibration against measured machine motion.
 
 ## Compare paths
 

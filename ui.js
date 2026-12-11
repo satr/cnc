@@ -708,9 +708,9 @@ function presentPreview(preview, machine, mechanics, plannedTime) {
   toolHeight = Math.max(0.001, ...worldHigh.map((value, i) => value - worldLow[i])) * 0.12;
   updateTool();
   const estimate = result.samples.at(-1).time.toFixed(2);
-  byId('status').textContent = result.physicsPending ? 'Running physics simulation…' :
+  byId('status').textContent = result.physicsPending ? 'Running experimental physics simulation…' :
     result.physicsError ? 'Calculated motion available · ' + result.physicsError :
-    result.physics ? 'Program loaded · Physics simulation' : machine ? 'Program loaded · Machine timing' : 'Program loaded.';
+    result.physics ? 'Program loaded · Experimental physics simulation' : machine ? 'Program loaded · Machine timing' : 'Program loaded.';
   if (machine) {
     byId('machine-estimate').textContent = machine.name + (result.physics ? ' · Drive plan: ' + plannedTime.toFixed(2) + ' s · With 1 s hold: ' : ' · Machine estimate: ') + estimate +
       ' s · Ideal programmed time: ' + result.nominalDuration.toFixed(2) + ' s.';
@@ -774,7 +774,7 @@ async function run(event, time) {
             if (request !== previewRequest || fraction === 1 || now - updatedAt < 400) return;
             updatedAt = now;
             result.physicsPartial = partial.slice();
-            byId('status').textContent = 'Physics simulation · ' + Math.floor(fraction * 100) + '% calculated';
+            byId('status').textContent = 'Experimental physics simulation · ' + Math.floor(fraction * 100) + '% calculated';
             updateProgressLegend();
             panels.forEach(rebuild);
             seek(currentTime);
