@@ -76,11 +76,18 @@
   }
 
   function programLines(source, ddcsOnly = false) {
+    let constantSurfaceSpeed = false;
     return source.split(/\r?\n/).map((raw, index) => {
       const {text: block, unclosed} = uncomment(raw);
       const text = block.replace(/^N\d+(?=\s|[GM]|$)\s*/, '');
       const words = [...text.matchAll(wordPattern)];
+      for (const [, address, value] of words) {
+        if (address === 'G' && Number(value) === 96) constantSurfaceSpeed = true;
+        if (address === 'G' && Number(value) === 97) constantSurfaceSpeed = false;
+      }
       const descriptions = words.flatMap(([, address, value]) => {
+        if (address === 'S') return [constantSurfaceSpeed ?
+          'Set surface speed to ' + Number(value) : 'Set spindle speed to ' + Number(value) + ' rpm'];
         if (!['G', 'M', 'T'].includes(address)) return [];
         const code = address + Number(value);
         return [address === 'T' ? 'Select tool ' + Number(value) :
