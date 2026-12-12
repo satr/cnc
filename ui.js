@@ -1133,7 +1133,7 @@ const primitiveHelp = {
   angle: 'Angle of the first point, in degrees. Zero places it on the +X side of the center. Positive angles turn toward +Y.',
   sweep: 'Total angle traveled by the arc. Positive is counterclockwise, negative is clockwise. A full turn is 360 degrees.',
   tolerance: 'Maximum gap in mm between a segmented curve and its straight approximations. Smaller values make the curve smoother and add NC lines.',
-  arcOutput: 'Segments uses short G1 moves. Native XY writes a G2 or G3 arc with I/J center offsets. The DDCS post profile uses segments.',
+  arcOutput: 'Segments uses short G1 moves. Native XY writes a G2 or G3 arc with I/J center offsets. Choose segments to keep the program in G1.',
   layout: 'Choose a single hole, a row between two endpoints, evenly spaced holes around a circle, or four holes at the corners of a rectangle.',
   count: 'Number of holes in a row or around the circle. A row includes both endpoints. More holes reduce the spacing.'
 };
@@ -1455,7 +1455,6 @@ function schedulePrimitiveDiagram() {
     diagram.hidden = Boolean(spec.template);
     if (diagram.hidden) return;
     const inputs = primitiveInput();
-    if (byId('command-set').value === 'ddcs') inputs.arcOutput = 'segments';
     const message = byId('primitive-diagram-message');
     try {
       if (!DdcsPrimitives.canRampContour(type, inputs)) delete inputs.retractBetween;
@@ -1512,7 +1511,7 @@ function updatePrimitiveFields() {
       (id === 'facingMethod' && !parallel) || (id === 'contourMethod' && !contour) ||
       (type === 'line' && !wideLine && ['tool', 'stepOver', 'width'].includes(id)) || (facingOnly && values.mode !== 'facing') || (id === 'tolerance' && values.mode === 'facing') || (drilling && ['tool', 'holeDiameter', 'tolerance', 'feed'].includes(id)) || (id === 'stepOver' && eligible) || (id === 'width' && values.mode !== 'perimeter' && !wideLine) ||
       (type === 'holes' && Object.hasOwn(layoutFields, id) && !layoutFields[id].includes(values.layout)) ||
-      (id === 'arcOutput' && byId('command-set').value === 'ddcs');
+      (id === 'tolerance' && type === 'arc' && values.arcOutput === 'native XY');
   }
   schedulePrimitiveDiagram();
 }
@@ -1601,7 +1600,6 @@ byId('primitive-insert').addEventListener('click', () => {
   try {
     const ddcsOnly = byId('command-set').value === 'ddcs';
     const input = primitiveInput();
-    if (ddcsOnly) input.arcOutput = 'segments';
     if (!DdcsPrimitives.canRampContour(type, input)) delete input.retractBetween;
     const snippet = DdcsPrimitives.generate(type, input);
     const asProgram = byId('primitive-as-program').checked && !DdcsPrimitives.types[type].template;

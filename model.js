@@ -6,14 +6,16 @@
   const coordinate = /^([XYZFIJK])([+-]?(?:\d+(?:\.\d+)?|\.\d+))$/;
 
   const ddcsOperations = {
+    G2: 'Clockwise arc', G3: 'Counterclockwise arc',
+    G17: 'XY plane', G18: 'XZ plane', G19: 'YZ plane',
     G0: 'Rapid move', G1: 'Feed move', G4: 'Dwell', G21: 'Millimeters',
     G54: 'Work offset 1', G90: 'Absolute coordinates', M3: 'Start spindle clockwise',
     M5: 'Stop spindle', M30: 'End program'
   };
   const otherOperations = {
-    G2: 'Clockwise arc', G3: 'Counterclockwise arc', G7: 'Diameter mode', G8: 'Radius mode',
+    G7: 'Diameter mode', G8: 'Radius mode',
     G10: 'Set programmable data', G15: 'Cartesian coordinates', G16: 'Polar coordinates',
-    G17: 'XY plane', G18: 'XZ plane', G19: 'YZ plane', G20: 'Inches',
+    G20: 'Inches',
     G28: 'Return to reference point', G30: 'Return to secondary reference point',
     G31: 'Probe move', G32: 'Threading move', G33: 'Synchronized threading',
     G40: 'Cancel radius compensation', G41: 'Left radius compensation',
@@ -40,7 +42,7 @@
     if (address === 'G' || address === 'M') {
       return Object.hasOwn(ddcsOperations, code) || (!ddcsOnly && Object.hasOwn(otherOperations, code));
     }
-    const addresses = ddcsOnly ? 'NXYZFSP' : 'NXYZFSPAIJKRUVWQHDT';
+    const addresses = ddcsOnly ? 'NXYZFSPIJK' : 'NXYZFSPAIJKRUVWQHDT';
     return Boolean(address && addresses.includes(address));
   }
 
