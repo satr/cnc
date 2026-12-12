@@ -25,12 +25,13 @@
     field('radius', 'Radius', '10'), field('angle', 'Start angle (°)', '0'),
     field('sweep', 'Signed sweep (°)', '90'), field('tolerance', 'Maximum chord error', '0.05')
   ];
+  const arcOutput = field('arcOutput', 'Arc output', 'segments', ['segments', 'native XY']);
   const types = {
     start: {label: 'Program start', template: 'G21\nG90\nG54'},
     end: {label: 'Program end', template: 'M30'},
     rectangle: {label: 'Rectangle', fields: [...xy, field('w', 'Rectangle width', '30'), field('h', 'Rectangle height', '20'), ...fill, ...cut]},
-    circle: {label: 'Circle', fields: [...xy, curve[0], curve[3], ...fill, ...cut]},
-    arc: {label: 'Arc', fields: [...xy, ...curve, field('arcOutput', 'Arc output', 'segments', ['segments', 'native XY']), ...cut]},
+    circle: {label: 'Circle', fields: [...xy, curve[0], curve[3], arcOutput, ...fill, ...cut]},
+    arc: {label: 'Arc', fields: [...xy, ...curve, arcOutput, ...cut]},
     line: {label: 'Line', fields: [
       ...xy, field('endX', 'End X', '20'), field('endY', 'End Y', '0'),
       field('lineMode', 'Operation', 'Single pass', ['Single pass', 'Wide cut']),
@@ -110,14 +111,21 @@
       limit(count);
       return Array.from({length: count + 1}, (_, i) => polar(radius, start + sweep * i / count));
     }
+    const nativeCircle = type === 'circle' && input.arcOutput === 'native XY' &&
+      input.mode !== 'facing' && !rampContour;
+    let arc;
     function path(points, z, arc) {
       const [[firstX, firstY], ...rest] = points;
       block('G0', {Z: clearance});
       block('G0', {X: firstX, Y: firstY});
       block('G1', {Z: z, F: plunge});
       if (arc) {
-        const [X, Y] = rest[0];
-        block(arc, {X, Y, I: x - firstX, J: y - firstY, F: feed});
+        let previousX = firstX, previousY = firstY;
+        for (const [X, Y] of rest) {
+          block(arc, {X, Y, I: x - previousX, J: y - previousY, F: feed});
+          previousX = X;
+          previousY = Y;
+        }
       } else {
         rest.forEach(([X, Y]) => block('G1', {X, Y, F: feed}));
       }
@@ -235,10 +243,16 @@
       if (outer < 0 || inner < 0) throw new Error('Tool or cut width does not fit the circle.');
       const count = Math.ceil((outer - inner) / step);
       limit(count);
+      if (nativeCircle) {
+        arc = reverse ? 'G2' : 'G3';
+        lines.push('G17');
+      }
       let points = 0;
       return Array.from({length: count + 1}, (_, i) => {
         const r = count ? outer - (outer - inner) * i / count : outer;
-        const ring = r > 0 ? curved(r, 0, (reverse ? -2 : 2) * Math.PI) : [[x, y]];
+        const collapsed = r <= 0 || (nativeCircle && (fmt(r) === '0' || fmt(x + r) === fmt(x - r)));
+        const ring = collapsed ? [[x, y]] : nativeCircle ?
+          [[x + r, y], [x - r, y], [x + r, y]] : curved(r, 0, (reverse ? -2 : 2) * Math.PI);
         points += ring.length;
         limit(points);
         return ring;
@@ -309,7 +323,6 @@
     }
 
     let paths;
-    let arc;
     if (type === 'rectangle' || type === 'circle') paths = fillPaths();
     if (type === 'line') paths = linePaths();
     if (type === 'arc') {

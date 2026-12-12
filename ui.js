@@ -1133,7 +1133,7 @@ const primitiveHelp = {
   angle: 'Angle of the first point, in degrees. Zero places it on the +X side of the center. Positive angles turn toward +Y.',
   sweep: 'Total angle traveled by the arc. Positive is counterclockwise, negative is clockwise. A full turn is 360 degrees.',
   tolerance: 'Maximum gap in mm between a segmented curve and its straight approximations. Smaller values make the curve smoother and add NC lines.',
-  arcOutput: 'Segments uses short G1 moves. Native XY writes a G2 or G3 arc with I/J center offsets. Choose segments to keep the program in G1.',
+  arcOutput: 'Segments uses short G1 moves. Native XY writes G2 or G3 with I/J center offsets. For Circle, each ring is written as two semicircles. Facing and continuous ramps use G1.',
   layout: 'Choose a single hole, a row between two endpoints, evenly spaced holes around a circle, or four holes at the corners of a rectangle.',
   count: 'Number of holes in a row or around the circle. A row includes both endpoints. More holes reduce the spacing.'
 };
@@ -1511,7 +1511,9 @@ function updatePrimitiveFields() {
       (id === 'facingMethod' && !parallel) || (id === 'contourMethod' && !contour) ||
       (type === 'line' && !wideLine && ['tool', 'stepOver', 'width'].includes(id)) || (facingOnly && values.mode !== 'facing') || (id === 'tolerance' && values.mode === 'facing') || (drilling && ['tool', 'holeDiameter', 'tolerance', 'feed'].includes(id)) || (id === 'stepOver' && eligible) || (id === 'width' && values.mode !== 'perimeter' && !wideLine) ||
       (type === 'holes' && Object.hasOwn(layoutFields, id) && !layoutFields[id].includes(values.layout)) ||
-      (id === 'tolerance' && type === 'arc' && values.arcOutput === 'native XY');
+      (type === 'circle' && id === 'arcOutput' && (values.mode === 'facing' || (eligible && values.retractBetween === false))) ||
+      (id === 'tolerance' && values.arcOutput === 'native XY' &&
+        (type === 'arc' || (type === 'circle' && !(eligible && values.retractBetween === false))));
   }
   schedulePrimitiveDiagram();
 }

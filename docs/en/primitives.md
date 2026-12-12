@@ -12,6 +12,8 @@ Select a command set and open **NC primitives**. Choose an operation, set its ge
 
 For **Arc**, select **native XY** to generate G2/G3 with incremental I/J center offsets in either command set. Select **segments** for G1 moves. Positive sweeps are counterclockwise and negative sweeps are clockwise when viewed from +Z.
 
+For **Circle**, **native XY** generates two semicircles per ring for planar perimeter and pocket passes. Facing passes and continuous depth ramps use G1.
+
 Rectangle and circle support **Perimeter**, **Pocket** and **Facing**. In **Facing**, set pass angle, along-pass overrun and across-pass overrun. **Zigzag** alternates directions. **Climb** and **Conventional** use one-way passes with returns at clearance height. Select the spindle rotation as seen from +Z to set the feed direction.
 
 For a perimeter one cutter diameter wide, turn off **Retract between passes** to descend along the contour. A helical hole requires a diameter larger than the cutter and no larger than twice the cutter diameter. Each hole finishes before the next starts.
