@@ -31,7 +31,7 @@
   const types = {
     start: {label: 'Program start', template: 'G21\nG90\nG54\nS3000\nM3'},
     end: {label: 'Program end', template: 'M5\nM30'},
-    rectangle: {label: 'Rectangle', fields: [...xy, field('w', 'Rectangle width', '30'), field('h', 'Rectangle height', '20'), ...fill, ...cut]},
+    rectangle: {label: 'Rectangle', fields: [...xy, field('w', 'Width (X)', '30'), field('h', 'Height (Y)', '20'), ...fill, ...cut]},
     circle: {label: 'Circle', fields: [...xy, curve[0], curve[3], arcOutput, ...fill, ...cut]},
     arc: {label: 'Arc', fields: [...xy, ...curve, toolDiameter, contourSide, arcOutput, ...cut]},
     line: {label: 'Line', fields: [
@@ -45,7 +45,7 @@
       field('layout', 'Layout', 'single', ['single', 'row', 'circle', 'corners']), ...xy,
       field('count', 'Hole count', '4'), field('endX', 'Last hole X (row)', '20'),
       field('endY', 'Last hole Y (row)', '0'), curve[0], curve[1],
-      field('w', 'Rectangle width', '30'), field('h', 'Rectangle height', '20'),
+      field('w', 'Width (X)', '30'), field('h', 'Height (Y)', '20'),
       field('holeDiameter', 'Hole diameter', '6'), field('tool', 'Tool diameter', '4'), curve[3], ...cut
     ]}
   };

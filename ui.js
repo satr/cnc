@@ -1194,7 +1194,7 @@ function primitiveDimensions(type, inputs, fields, moves) {
     spans.push({from: anchor, to: [right, y], shift: [0, 20], text: label('w') + ' ' + diagramNumber(n('w'))});
     const dimensionX = facing ? x : right;
     spans.push({from: [dimensionX, y], to: [dimensionX, top], shift: [facing ? -14 : 12, 0],
-      side: facing ? 'height' : 'right', text: diagram.dataset.height + ' ' + diagramNumber(n('h'))});
+      side: facing ? 'height' : 'right', text: label('h') + ' ' + diagramNumber(n('h'))});
   }
   if (facing) {
     const angle = n('facingAngle') * Math.PI / 180;
