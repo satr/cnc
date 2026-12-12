@@ -27,7 +27,7 @@ const compactViewNames = {front:'Front', top:'Top', right:'Right', orbit:'3D'};
 const viewModes = Object.keys(viewNames);
 const axisColors = ['#fa988b', '#a8d690', '#8bc6ff'];
 const toolRotationIds = ['tool-rotation-x', 'tool-rotation-y', 'tool-rotation-z'];
-const fields = ['line-numbers', 'line-descriptions', 'command-set', 'save-extension', 'rapid', 'speed', 'mechanics', 'grid-x', 'grid-y', 'grid-z', 'axis-arrows', 'tool', 'show-status', 'machine-enabled', 'machine-mode',
+const fields = ['line-numbers', 'line-descriptions', 'command-set', 'program-file-name', 'primitive-file-name', 'save-extension', 'rapid', 'speed', 'mechanics', 'grid-x', 'grid-y', 'grid-z', 'axis-arrows', 'tool', 'show-status', 'machine-enabled', 'machine-mode',
   'grid-step', 'tool-direction', 'show-programmed-path', 'show-calculated-path', 'show-physics-path', ...toolRotationIds];
 let storage;
 try { storage = globalThis.localStorage; } catch { /* Local storage may be disabled. */ }
@@ -122,7 +122,10 @@ function restore() {
     byId(id).open = typeof saved === 'boolean' ? saved : drawerDefaults;
   }
   updateViewTabs();
-  if (fileName) byId('file-status').textContent = fileName + ' · restored draft';
+  if (fileName) {
+    byId('file-status').textContent = fileName + ' · restored draft';
+    if (!restored.values?.['program-file-name']) byId('program-file-name').value = fileName;
+  }
 }
 
 function createPanel(view, index) {
@@ -898,6 +901,7 @@ const ncExtensions = [...byId('save-extension').options].map(option => option.va
 function selectFile(handle, name, status) {
   fileHandle = handle;
   fileName = name;
+  byId('program-file-name').value = name;
   byId('save').disabled = !handle;
   byId('file-status').textContent = name + ' · ' + status;
 }
@@ -1122,7 +1126,7 @@ const primitiveHelp = {
   contourSide: 'Outside and Inside put the cut on the chosen side of the drawn contour, with the cutter edge touching it. In middle centers the cut on the contour.',
   width: 'Total width of the band cut along the outline, in mm. Leave blank for one tool diameter. A wider band needs multiple paths.',
   stepOver: 'Maximum sideways spacing between neighboring cuts, in mm. Smaller spacing adds more paths. It must be no greater than the tool diameter.',
-  retractBetween: 'Keep checked for flat depth passes with a return to Clearance Z. Turn off to descend along the contour without lifting. Available for a rectangular pocket or a perimeter exactly one tool diameter wide. In a rectangular pocket the tool ramps down inside the pocket and links contours at cut feed.',
+  retractBetween: 'Keep checked for flat depth passes with a return to Clearance Z. Turn off to descend along the contour without lifting. Available for a circular or rectangular pocket or a perimeter exactly one tool diameter wide. In a pocket the tool ramps down inside the pocket and links contours at cut feed.',
   surface: 'Work Z coordinate of the top surface, in mm. The cut ends at Surface Z minus Total depth.',
   clearance: 'Work Z height used for rapid travel between cuts, in mm. It must be above Surface Z and should clear the stock and fixtures.',
   depth: 'Positive distance to cut below Surface Z, in mm. Together with the maximum depth per pass, it determines the number of passes.',
@@ -1486,6 +1490,7 @@ function schedulePrimitiveDiagram() {
 
 function updatePrimitiveFields() {
   const values = primitiveInput();
+  const stayDown = values.retractBetween === false && DdcsPrimitives.canStayDown(primitiveType.value, values);
   for (const control of primitiveFields.querySelectorAll('[data-primitive]')) {
     const id = control.dataset.primitive;
     const type = primitiveType.value;
@@ -1518,9 +1523,9 @@ function updatePrimitiveFields() {
       (id === 'facingMethod' && !parallel) || (id === 'contourMethod' && !contour) ||
       (type === 'line' && !wideLine && ['tool', 'stepOver', 'width'].includes(id)) || (facingOnly && values.mode !== 'facing') || (id === 'tolerance' && values.mode === 'facing') || (drilling && ['tool', 'holeDiameter', 'tolerance', 'feed'].includes(id)) || (id === 'stepOver' && eligible) || (id === 'width' && values.mode !== 'perimeter' && !wideLine) ||
       (type === 'holes' && Object.hasOwn(layoutFields, id) && !layoutFields[id].includes(values.layout)) ||
-      (type === 'circle' && id === 'arcOutput' && (values.mode === 'facing' || (eligible && values.retractBetween === false))) ||
+      (type === 'circle' && id === 'arcOutput' && (values.mode === 'facing' || stayDown)) ||
       (id === 'tolerance' && values.arcOutput === 'native XY' &&
-        (type === 'arc' || (type === 'circle' && !(eligible && values.retractBetween === false))));
+        (type === 'arc' || (type === 'circle' && !stayDown)));
   }
   schedulePrimitiveDiagram();
 }
@@ -1540,6 +1545,7 @@ function renderPrimitive() {
   byId('primitive-default').hidden = !template;
   byId('primitive-as-program').disabled = Boolean(template);
   primitiveMessage.textContent = '';
+  byId('primitive-file-name').placeholder = primitiveBaseName();
   const controls = new Map();
   for (const {id, label, value, options} of fields || [{id: 'template', label: 'Template commands', value: template}]) {
     const control = document.createElement(template ? 'textarea' : options ? 'select' : 'input');
@@ -1604,18 +1610,26 @@ byId('primitive-default').addEventListener('click', () => {
   primitiveFields.querySelector('textarea').value = DdcsPrimitives.types[primitiveType.value].template;
   rememberPrimitive();
 });
-byId('primitive-insert').addEventListener('click', () => {
+function primitiveBaseName() {
+  return DdcsPrimitives.types[primitiveType.value].label.toLowerCase().replaceAll(' ', '-');
+}
+
+function generatedPrimitive() {
   const type = primitiveType.value;
+  const profile = byId('command-set').value;
+  const input = primitiveInput();
+  if (!DdcsPrimitives.canStayDown(type, input)) delete input.retractBetween;
+  const snippet = DdcsPrimitives.generate(type, input);
+  const asProgram = byId('primitive-as-program').checked && !DdcsPrimitives.types[type].template;
+  const text = asProgram ? DdcsPrimitives.assemble(snippet, primitiveSettings['start-' + profile]?.template,
+    primitiveSettings['end-' + profile]?.template) : snippet;
+  DdcsModel.validateCommands(text, profile === 'ddcs');
+  return {type, text, asProgram};
+}
+
+byId('primitive-insert').addEventListener('click', () => {
   try {
-    const ddcsOnly = byId('command-set').value === 'ddcs';
-    const input = primitiveInput();
-    if (!DdcsPrimitives.canStayDown(type, input)) delete input.retractBetween;
-    const snippet = DdcsPrimitives.generate(type, input);
-    const asProgram = byId('primitive-as-program').checked && !DdcsPrimitives.types[type].template;
-    const profile = byId('command-set').value;
-    const text = asProgram ? DdcsPrimitives.assemble(snippet, primitiveSettings['start-' + profile]?.template,
-      primitiveSettings['end-' + profile]?.template) : snippet;
-    DdcsModel.validateCommands(text, ddcsOnly);
+    const {type, text, asProgram} = generatedPrimitive();
     if (asProgram) {
       replaceEditor(text, text.length);
       run(undefined, 0);
@@ -1631,50 +1645,97 @@ byId('primitive-insert').addEventListener('click', () => {
   }
 });
 
-async function saveFile(asNew) {
-  const content = byId('program').value;
-  const extension = byId('save-extension').value;
-  const suggestedName = (fileName.replace(/\.[^.]+$/, '') || 'program') + extension;
-  try {
-    try {
-      DdcsModel.validateCommands(content, byId('command-set').value === 'ddcs');
-    } catch (error) {
-      byId('program-error').textContent = error.message;
-      byId('program-error').hidden = false;
+function saveName(value, fallback, extension) {
+  const name = value.trim() || fallback;
+  if (/[\\/<>:"|?*\x00-\x1f]/.test(name)) throw new Error('Enter a file name without path separators or reserved characters.');
+  const suffix = name.match(/\.[^.]+$/)?.[0];
+  const knownExtension = ncExtensions.find(item => item === suffix?.toLowerCase());
+  return {
+    suggestedName: (knownExtension ? name.slice(0, -knownExtension.length) || fallback : name) +
+      (extension || knownExtension || '.nc'),
+    extension: extension || knownExtension || '.nc'
+  };
+}
+
+async function writeNcFile(content, target, name, status) {
+  if (!target) {
+    const {suggestedName, extension} = name;
+    if (typeof window.showSaveFilePicker === 'function') {
+      try {
+        target = await window.showSaveFilePicker({suggestedName, types: ncFileTypes([extension])});
+      } catch (error) {
+        if (error.name !== 'SecurityError') throw error;
+      }
+    }
+    if (!target) {
+      downloadText(content, suggestedName, 'text/plain');
+      status.textContent = 'Download requested · ' + suggestedName;
       return;
     }
-    byId('program-error').hidden = true;
-    let target = fileHandle;
-    if (asNew) {
-      if (typeof window.showSaveFilePicker !== 'function') {
-        downloadText(content, suggestedName, 'text/plain');
-        byId('file-status').textContent = 'Download requested · ' + suggestedName;
-        return;
-      }
-      target = await window.showSaveFilePicker({suggestedName, types: ncFileTypes([extension])});
-    }
-    if (!target) return;
-    const stream = await target.createWritable();
-    try {
-      await stream.write(content);
-      await stream.close();
-    } catch (error) {
-      await stream.abort().catch(() => {});
-      throw error;
-    }
-    selectFile(target, target.name, 'saved');
+  }
+  const stream = await target.createWritable();
+  try {
+    await stream.write(content);
+    await stream.close();
+  } catch (error) {
+    await stream.abort().catch(() => {});
+    throw error;
+  }
+  status.textContent = target.name + ' · saved';
+  return target;
+}
+
+async function saveFile(asNew) {
+  const content = program.value;
+  const status = byId('file-status');
+  const programError = byId('program-error');
+  try {
+    DdcsModel.validateCommands(content, byId('command-set').value === 'ddcs');
+  } catch (error) {
+    programError.textContent = error.message;
+    programError.hidden = false;
+    return;
+  }
+  programError.hidden = true;
+  try {
+    const name = asNew ? saveName(byId('program-file-name').value, 'program', byId('save-extension').value) : undefined;
+    if (!asNew && !fileHandle) return;
+    const target = await writeNcFile(content, asNew ? undefined : fileHandle, name, status);
+    if (target) selectFile(target, target.name, 'saved');
     persist();
   } catch (error) {
-    if (asNew && error.name === 'SecurityError') {
-      downloadText(content, suggestedName, 'text/plain');
-      byId('file-status').textContent = 'Download requested · ' + suggestedName;
-    } else if (error.name !== 'AbortError') {
-      byId('file-status').textContent = error.message;
-    }
+    if (error.name !== 'AbortError') status.textContent = error.message;
   }
+}
+for (const id of ['program-file-name', 'primitive-file-name']) {
+  byId(id).addEventListener('keydown', event => {
+    if (event.key === 'Enter' && !event.isComposing) event.preventDefault();
+  });
 }
 byId('save').addEventListener('click', () => saveFile(false));
 byId('save-as').addEventListener('click', () => saveFile(true));
+
+const primitiveSaveTargets = new Map();
+async function savePrimitive(asNew) {
+  const status = byId('primitive-file-status');
+  try {
+    const {text} = generatedPrimitive();
+    const key = primitiveKey();
+    const field = byId('primitive-file-name');
+    const name = saveName(field.value, primitiveBaseName());
+    const previous = primitiveSaveTargets.get(key);
+    const target = await writeNcFile(text + '\n',
+      !asNew && previous?.suggestedName === name.suggestedName ? previous.handle : undefined, name, status);
+    if (target) {
+      primitiveSaveTargets.set(key, {handle: target, suggestedName: name.suggestedName});
+    }
+    persist();
+  } catch (error) {
+    if (error.name !== 'AbortError') status.textContent = error.message;
+  }
+}
+byId('primitive-save').addEventListener('click', () => savePrimitive(false));
+byId('primitive-save-as').addEventListener('click', () => savePrimitive(true));
 byId('export').addEventListener('click', () => {
   const rows = result.samples.map(({time, line, command, table}) => [time, line, ...command, ...table].join(','));
   rows.unshift('time_s,line,command_x,command_y,command_z,table_x,table_y,table_z');

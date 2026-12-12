@@ -4,15 +4,15 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>CNC Toolpath Simulator</title>
-  <link rel="stylesheet" href="style.css?v=positive-axes">
+  <link rel="stylesheet" href="style.css?v=primitive-files">
   <script defer src="model.js?v=spindle-description"></script>
   <script defer src="view.js?v=path-comparison"></script>
   <script defer src="settings.js"></script>
-  <script defer src="primitives.js?v=dimension-axes"></script>
+  <script defer src="primitives.js?v=primitive-files"></script>
   <script defer src="machine.js?v=machine-profiles"></script>
   <script defer src="physics.js?v=long-physics"></script>
   <script defer src="layouts.js?v=machine-diagrams"></script>
-  <script defer src="ui.js?v=dimension-axes"></script>
+  <script defer src="ui.js?v=primitive-files"></script>
 </head>
 <body>
   <main>
@@ -117,6 +117,7 @@
     <form id="settings" novalidate>
       <details id="program-panel" class="control-card" open>
         <summary>NC program</summary>
+        <label class="file-name">File name <input id="program-file-name" type="text" placeholder="program" autocomplete="off" spellcheck="false"></label>
         <div class="file-actions">
           <button id="open" type="button">Open</button>
           <button id="save" type="button" disabled>Save</button>
@@ -181,13 +182,20 @@ M30</textarea>
       </div>
       <details id="primitives-panel" class="control-card">
         <summary>NC primitives</summary>
-        <p>Generated paths use absolute XY coordinates in millimeters and your clearance Z. Turn off Retract between passes to link the layers of a rectangular pocket or descend along a perimeter one tool diameter wide.</p>
+        <p>Generated paths use absolute XY coordinates in millimeters and your clearance Z. Turn off Retract between passes to link the layers of a circular or rectangular pocket or descend along a perimeter one tool diameter wide.</p>
         <div class="primitive-workspace"><div class="primitive-form">
         <label>Primitive <select id="primitive-type"></select></label>
         <span data-help-label="Primitive" data-help="Choose the shape or program template to insert. Each shape remembers its own settings."></span>
         <div id="primitive-fields"></div>
-        <p id="retract-rule" hidden>This operation uses clearance moves between passes. To turn them off, choose a rectangular pocket or a perimeter one tool diameter wide.</p>
+        <p id="retract-rule" hidden>This operation uses clearance moves between passes. To turn them off, choose a circular or rectangular pocket or a perimeter one tool diameter wide.</p>
         <button id="primitive-default" type="button" hidden>Load default</button>
+        <label class="file-name">File name <input id="primitive-file-name" type="text" autocomplete="off" spellcheck="false"></label>
+        <div class="file-actions">
+          <button id="primitive-save" type="button">Save</button>
+          <button id="primitive-save-as" type="button">Save As</button>
+          <span data-help-label="Save primitive" data-help="Save the generated NC text directly to a file. With As program selected, include the start and end templates. Save reuses the last writable file for this primitive. Use Save As to choose another file."></span>
+          <output id="primitive-file-status" aria-live="polite"></output>
+        </div>
         <button id="primitive-insert" type="button">Insert into program</button>
         <label><input id="primitive-as-program" type="checkbox"> As program</label>
         <span data-help-label="As program" data-help="Replace the editor contents with the selected shape between the saved start and end templates and load it into the simulator immediately. Undo can restore the previous text."></span>

@@ -26,6 +26,8 @@ For a perimeter one cutter diameter wide, turn off **Retract between passes** to
 
 For **Line**, choose **Wide cut** to sweep a band centered on the line. Set its cut width, tool diameter and stepover, then choose **Zigzag**, **Climb** or **Conventional**. The cut width must be greater than the tool diameter.
 
-For a rectangular pocket, turn off **Retract between passes** to link contours at cut feed and ramp into the next layer without lifting to Clearance Z.
+For a rectangular or circular pocket, turn off **Retract between passes** to link contours at cut feed and ramp into the next layer without lifting to Clearance Z. Linked circular pockets use G1 segments.
 
 For a rectangular or circular perimeter or an arc, set **Tool diameter** and **Tool position**. **Outside** is the default and places the cut outside the nominal contour. **In middle** centers the cut on it. **Inside** places the cut inside it. A single track offsets the tool center by half its diameter. For wider perimeters, the selected side applies to the whole cut band. Leave **Perimeter cut width** blank for one tool diameter. The drawn outline shows the nominal contour and the cut line shows tool-center motion. Inside corners of rectangles retain the cutter's corner radius.
+
+Use **File name**, **Save**, or **Save As** in the primitive form to export its NC text directly. Enable **As program** to include the saved start and end templates. Export leaves the editor and preview intact. The default extension is `.nc`.

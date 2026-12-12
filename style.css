@@ -28,6 +28,8 @@ svg { width: 100%; background: #111d29; }
 @media (max-width: 680px) { .view-grid { grid-template-columns: 1fr; } }
 input[inputmode=decimal] { width: 5.2rem; }
 .file-actions { display: flex; flex-wrap: wrap; align-items: center; gap: .25rem; }
+.file-name { display: flex; flex-wrap: wrap; align-items: center; gap: .35rem; margin-block: .35rem; }
+.file-name input { min-width: 0; max-width: 100%; }
 .file-actions output, #grid-status { font-size: .9rem; color: #b7c9db; }
 .legend-item > span::before { content: ''; display: inline-block; width: 2rem; margin-right: .4rem; border-top: 2px solid currentColor; vertical-align: middle; }
 .legend-item > .dashed::before { border-top-style: dashed; }

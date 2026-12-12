@@ -63,7 +63,7 @@
   }
 
   function canStayDown(type, input) {
-    return canRampContour(type, input) || (type === 'rectangle' && input.mode === 'pocket');
+    return canRampContour(type, input) || ((type === 'rectangle' || type === 'circle') && input.mode === 'pocket');
   }
 
   function generate(type, input) {
@@ -100,7 +100,7 @@
     const stayDown = input.retractBetween === false;
     const rampContour = stayDown && canRampContour(type, input);
     if (stayDown && !canStayDown(type, input)) {
-      throw new Error('Continuous descent requires a perimeter cut one tool diameter wide or a rectangular pocket.');
+      throw new Error('Continuous descent requires a perimeter cut one tool diameter wide or a pocket.');
     }
     const detail = type === 'circle' || type === 'rectangle' ? input.mode || 'perimeter' :
       type === 'holes' ? (input.layout || 'single') + ', ' + (input.holeMethod || 'drill') : '';
@@ -127,7 +127,7 @@
       return Array.from({length: count + 1}, (_, i) => polar(radius, start + sweep * i / count));
     }
     const nativeCircle = type === 'circle' && input.arcOutput === 'native XY' &&
-      input.mode !== 'facing' && !rampContour;
+      input.mode !== 'facing' && !stayDown;
     let arc;
     function path(points, z, arc) {
       const [[firstX, firstY], ...rest] = points;
