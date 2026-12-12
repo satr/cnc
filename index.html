@@ -4,7 +4,7 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>CNC Toolpath Simulator</title>
-  <link rel="stylesheet" href="style.css?v=machine-diagrams">
+  <link rel="stylesheet" href="style.css?v=positive-axes">
   <script defer src="model.js?v=spindle-description"></script>
   <script defer src="view.js?v=path-comparison"></script>
   <script defer src="settings.js"></script>
@@ -196,20 +196,19 @@ M30</textarea>
         <figure id="primitive-diagram" data-center="Center" data-start="Start" data-end="End" data-floor="Final Z" data-step="Step down" data-diameter="Hole Ø" data-sweep="Sweep" data-overrun-along="Along overrun" data-overrun-across="Across overrun" data-corner="Lower-left corner" data-hole-center="Hole center" data-first-hole="First hole" data-pattern-center="Pattern center" data-corner-hole="Lower-left hole" aria-labelledby="primitive-diagram-title">
           <figcaption id="primitive-diagram-title">Primitive drawing</figcaption>
           <div class="primitive-diagram-key"><span class="legend-command">Cut</span><span class="diagram-rapid">Rapid travel</span><span class="diagram-plunge">Plunge</span></div>
-          <svg id="primitive-plan" viewBox="0 0 360 236" role="img" aria-labelledby="primitive-plan-title">
+          <svg id="primitive-plan" viewBox="0 0 360 236" role="img" aria-labelledby="primitive-plan-title" aria-describedby="primitive-plan-directions">
             <title id="primitive-plan-title">Top view (XY)</title>
+            <desc id="primitive-plan-directions">Positive X points right. Positive Y points up.</desc>
             <text x="12" y="20" class="diagram-label" aria-hidden="true"></text>
             <g></g>
-            <g aria-hidden="true">
-              <path class="diagram-leader" d="M312 26V9 M309 12L312 9L315 12 M312 26H333 M330 23L333 26L330 29"/>
-              <text class="diagram-annotation" x="339" y="29">+X</text>
-              <text class="diagram-annotation" x="304" y="12" text-anchor="end">+Y</text>
-            </g>
+            <text x="348" y="20" text-anchor="end" class="diagram-directions" aria-hidden="true">+X →　+Y ↑</text>
           </svg>
-          <svg id="primitive-elevation" viewBox="0 0 360 228" role="img" aria-labelledby="primitive-elevation-title">
+          <svg id="primitive-elevation" viewBox="0 0 360 228" role="img" aria-labelledby="primitive-elevation-title" aria-describedby="primitive-elevation-directions">
             <title id="primitive-elevation-title">Side view (XZ)</title>
+            <desc id="primitive-elevation-directions">Positive X points right. Positive Z points up.</desc>
             <text x="12" y="20" class="diagram-label" aria-hidden="true"></text>
             <g></g>
+            <text x="348" y="20" text-anchor="end" class="diagram-directions" aria-hidden="true">+X →　+Z ↑</text>
           </svg>
           <p id="primitive-diagram-message" role="status"></p>
         </figure>

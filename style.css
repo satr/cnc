@@ -187,6 +187,7 @@ th .info[open] { display:block; }
 .primitive-diagram-key { display: flex; gap: .75rem; font-size: .85rem; margin-block: .35rem; }
 #primitive-diagram svg { display: block; border-radius: .35rem; margin-bottom: .35rem; }
 #primitive-diagram svg[hidden] { display: none; }
+.diagram-directions { fill: #e7eef5; font: 600 14px system-ui, sans-serif; }
 .diagram-label { fill: #b7c9db; font: 13px system-ui, sans-serif; }
 path.diagram-cut, path.diagram-rapid { fill: none; stroke-width: 1.7; }
 path.diagram-cut { stroke: #8bc6ff; }
