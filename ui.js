@@ -1119,7 +1119,8 @@ const primitiveHelp = {
   facingMethod: 'Zigzag alternates feed direction. Climb and Conventional cut each row in one direction and return at Clearance Z. The spindle rotation sets which direction each uses.',
   facingRotation: 'Assumed cutter rotation viewed from +Z toward the work. It changes the planned feed direction without adding spindle commands.',
   facingAngle: 'Direction of parallel facing passes. At 0° they run along X. Positive angles turn toward +Y.',
-  width: 'Total width of the band cut along the outline, in mm. It must be at least the tool diameter. A wider band needs multiple paths.',
+  contourSide: 'Outside and Inside put the cut on the chosen side of the drawn contour, with the cutter edge touching it. In middle centers the cut on the contour.',
+  width: 'Total width of the band cut along the outline, in mm. Leave blank for one tool diameter. A wider band needs multiple paths.',
   stepOver: 'Maximum sideways spacing between neighboring cuts, in mm. Smaller spacing adds more paths. It must be no greater than the tool diameter.',
   retractBetween: 'Keep checked for flat depth passes with a return to Clearance Z. Turn off to descend along the contour without lifting. Available for a rectangular pocket or a perimeter exactly one tool diameter wide. In a rectangular pocket the tool ramps down inside the pocket and links contours at cut feed.',
   surface: 'Work Z coordinate of the top surface, in mm. The cut ends at Surface Z minus Total depth.',
@@ -1227,12 +1228,14 @@ function primitiveDimensions(type, inputs, fields, moves) {
       points[0].side = 'left';
       const sweep = n('sweep') * Math.PI / 180;
       const end = polar(n('radius'), angle + sweep);
+      const segments = Math.ceil(Math.abs(sweep) / (Math.PI / 36));
+      outline = Array.from({length: segments + 1}, (_, i) => polar(n('radius'), angle + sweep * i / segments));
       points.push({at: edge, text: label('angle') + ' ' + diagramNumber(n('angle')) + '°'});
       points.push({at: end, text: diagram.dataset.sweep + ' ' + diagramNumber(n('sweep')) + '°', side: 'right'});
     }
   }
   let cutter;
-  if (type === 'circle' || type === 'rectangle') {
+  if (['circle', 'rectangle', 'arc'].includes(type)) {
     const diameter = n('tool');
     const at = moves.find(move => !move.rapid)?.point.slice(0, 2);
     if (at) cutter = {at, diameter, text: label('tool') + ' ' + diagramNumber(diameter)};
@@ -1510,7 +1513,8 @@ function updatePrimitiveFields() {
       (type === 'circle' || type === 'rectangle');
     const showRotation = parallel ? values.facingMethod !== 'Zigzag' :
       contour && values.contourMethod !== 'Original';
-    field.hidden = (id === 'facingRotation' && !showRotation) ||
+    field.hidden = (id === 'contourSide' && type !== 'arc' && values.mode !== 'perimeter') ||
+      (id === 'facingRotation' && !showRotation) ||
       (id === 'facingMethod' && !parallel) || (id === 'contourMethod' && !contour) ||
       (type === 'line' && !wideLine && ['tool', 'stepOver', 'width'].includes(id)) || (facingOnly && values.mode !== 'facing') || (id === 'tolerance' && values.mode === 'facing') || (drilling && ['tool', 'holeDiameter', 'tolerance', 'feed'].includes(id)) || (id === 'stepOver' && eligible) || (id === 'width' && values.mode !== 'perimeter' && !wideLine) ||
       (type === 'holes' && Object.hasOwn(layoutFields, id) && !layoutFields[id].includes(values.layout)) ||
@@ -1525,7 +1529,7 @@ const primitiveGroups = [
   {title: 'Geometry', ids: ['x', 'y', 'endX', 'endY', 'w', 'h', 'radius', 'angle', 'sweep', 'count', 'holeDiameter']},
   {title: 'Depth and clearance', ids: ['surface', 'clearance', 'depth', 'stepDown', 'retractBetween']},
   {title: 'Tool and feeds', ids: ['tool', 'feed', 'plunge']},
-  {title: 'Toolpath', ids: ['width', 'stepOver', 'facingAngle', 'facingMethod', 'contourMethod', 'facingRotation', 'overrunAlong', 'overrunAcross', 'arcOutput', 'tolerance']}
+  {title: 'Toolpath', ids: ['contourSide', 'width', 'stepOver', 'facingAngle', 'facingMethod', 'contourMethod', 'facingRotation', 'overrunAlong', 'overrunAcross', 'arcOutput', 'tolerance']}
 ];
 
 function renderPrimitive() {

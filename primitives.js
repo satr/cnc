@@ -10,9 +10,11 @@
   ];
   const parallelDirection = field('facingMethod', 'Cut direction', 'Zigzag', ['Zigzag', 'Climb', 'Conventional']);
   const spindleRotation = field('facingRotation', 'Spindle rotation from +Z', 'Clockwise', ['Clockwise', 'Counterclockwise']);
+  const toolDiameter = field('tool', 'Tool diameter', '3');
+  const contourSide = field('contourSide', 'Tool position', 'Outside', ['Outside', 'In middle', 'Inside']);
   const fill = [
     field('mode', 'Operation', 'perimeter', ['perimeter', 'pocket', 'facing']),
-    field('tool', 'Tool diameter', '3'), field('width', 'Perimeter cut width', '3'),
+    toolDiameter, contourSide, field('width', 'Perimeter cut width', ''),
     field('stepOver', 'Maximum stepover', '1'),
     field('retractBetween', 'Retract between passes', true),
     field('overrunAlong', 'Along-pass overrun (mm)', '1.5'),
@@ -31,7 +33,7 @@
     end: {label: 'Program end', template: 'M5\nM30'},
     rectangle: {label: 'Rectangle', fields: [...xy, field('w', 'Rectangle width', '30'), field('h', 'Rectangle height', '20'), ...fill, ...cut]},
     circle: {label: 'Circle', fields: [...xy, curve[0], curve[3], arcOutput, ...fill, ...cut]},
-    arc: {label: 'Arc', fields: [...xy, ...curve, arcOutput, ...cut]},
+    arc: {label: 'Arc', fields: [...xy, ...curve, toolDiameter, contourSide, arcOutput, ...cut]},
     line: {label: 'Line', fields: [
       ...xy, field('endX', 'End X', '20'), field('endY', 'End Y', '0'),
       field('lineMode', 'Operation', 'Single pass', ['Single pass', 'Wide cut']),
@@ -55,7 +57,7 @@
 
   function canRampContour(type, input) {
     const diameter = decimal(input.tool ?? '3');
-    const width = decimal(input.width ?? '3');
+    const width = decimal(String(input.width ?? '').trim() || input.tool || '3');
     return (type === 'rectangle' || type === 'circle') && (input.mode || 'perimeter') === 'perimeter' &&
       diameter > 0 && width === diameter;
   }
@@ -78,6 +80,14 @@
         throw new Error('Check ' + field.label + '.');
       }
       return value;
+    }
+    function contourOffset(width) {
+      switch (input.contourSide ?? contourSide.value) {
+        case 'Outside': return width / 2;
+        case 'In middle': return 0;
+        case 'Inside': return -width / 2;
+        default: throw new Error('Choose a tool position.');
+      }
     }
     const surface = number('surface'), clearance = number('clearance');
     const depth = number('depth', true), stepDown = number('stepDown', true);
@@ -221,19 +231,20 @@
     function fillPaths() {
       const mode = input.mode || 'perimeter';
       const tool = number('tool', true);
-      const band = mode === 'perimeter' ? number('width', true) : tool;
+      const band = mode === 'perimeter' && String(input.width ?? '').trim() ? number('width', true) : tool;
       const singlePass = mode === 'perimeter' && band === tool;
       const step = singlePass ? tool : number('stepOver', true);
       if (step > tool) throw new Error('Stepover must not exceed the tool diameter.');
       if (band < tool) throw new Error('Perimeter cut width must be at least the tool diameter.');
       if (mode === 'facing') return facingPaths(step);
+      const offset = mode === 'perimeter' ? contourOffset(band) : 0;
       const method = input.contourMethod || 'Original';
       const reverse = !singlePass && method !== 'Original' && reverseForStockOnLeft(method);
       if (type === 'rectangle') {
         const w = number('w', true), h = number('h', true);
-        const outer = mode === 'pocket' ? tool / 2 : (tool - band) / 2;
-        const inner = mode === 'pocket' ? Math.min(w, h) / 2 : (band - tool) / 2;
-        if (inner < outer || inner > Math.min(w, h) / 2) throw new Error('Tool or cut width does not fit the rectangle.');
+        const outer = mode === 'pocket' ? tool / 2 : (tool - band) / 2 - offset;
+        const inner = mode === 'pocket' ? Math.min(w, h) / 2 : (band - tool) / 2 - offset;
+        if (inner < outer || (mode === 'perimeter' && inner >= Math.min(w, h) / 2)) throw new Error('Tool or cut width does not fit the rectangle.');
         const count = Math.ceil((inner - outer) / step);
         limit(count);
         return Array.from({length: count + 1}, (_, i) => {
@@ -243,9 +254,9 @@
         });
       }
       const radius = number('radius', true);
-      const outer = radius + (mode === 'pocket' ? -tool / 2 : (band - tool) / 2);
-      const inner = mode === 'perimeter' ? radius - (band - tool) / 2 : 0;
-      if (outer < 0 || inner < 0) throw new Error('Tool or cut width does not fit the circle.');
+      const outer = radius + (mode === 'pocket' ? -tool / 2 : (band - tool) / 2 + offset);
+      const inner = mode === 'perimeter' ? radius - (band - tool) / 2 + offset : 0;
+      if (outer < 0 || (mode === 'perimeter' && inner <= 0)) throw new Error('Tool or cut width does not fit the circle.');
       const count = Math.ceil((outer - inner) / step);
       limit(count);
       if (nativeCircle) {
@@ -331,7 +342,9 @@
     if (type === 'rectangle' || type === 'circle') paths = fillPaths();
     if (type === 'line') paths = linePaths();
     if (type === 'arc') {
-      const radius = number('radius', true), sweep = number('sweep');
+      const radius = number('radius', true) + contourOffset(number('tool', true));
+      if (radius <= 0) throw new Error('Tool diameter does not fit inside the arc.');
+      const sweep = number('sweep');
       if (!sweep || Math.abs(sweep) > 360) throw new Error('Arc sweep must be nonzero and at most 360°.');
       const angle = rad(number('angle'));
       if (input.arcOutput === 'native XY') {
