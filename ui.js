@@ -27,7 +27,7 @@ const compactViewNames = {front:'Front', top:'Top', right:'Right', orbit:'3D'};
 const viewModes = Object.keys(viewNames);
 const axisColors = ['#fa988b', '#a8d690', '#8bc6ff'];
 const toolRotationIds = ['tool-rotation-x', 'tool-rotation-y', 'tool-rotation-z'];
-const fields = ['line-numbers', 'line-descriptions', 'command-set', 'rapid', 'speed', 'mechanics', 'grid-x', 'grid-y', 'grid-z', 'axis-arrows', 'tool', 'show-status', 'machine-enabled', 'machine-mode',
+const fields = ['line-numbers', 'line-descriptions', 'command-set', 'save-extension', 'rapid', 'speed', 'mechanics', 'grid-x', 'grid-y', 'grid-z', 'axis-arrows', 'tool', 'show-status', 'machine-enabled', 'machine-mode',
   'grid-step', 'tool-direction', 'show-programmed-path', 'show-calculated-path', 'show-physics-path', ...toolRotationIds];
 let storage;
 try { storage = globalThis.localStorage; } catch { /* Local storage may be disabled. */ }
@@ -893,7 +893,8 @@ function makeInfo(label, text) {
 for (const anchor of document.querySelectorAll('[data-help]')) {
   anchor.replaceWith(makeInfo(anchor.dataset.helpLabel, anchor.dataset.help));
 }
-const ncFileTypes = [{description:'NC programs', accept:{'text/plain':['.nc', '.gcode', '.txt']}}];
+const ncFileTypes = extensions => [{description: 'NC programs', accept: {'text/plain': extensions}}];
+const ncExtensions = [...byId('save-extension').options].map(option => option.value);
 function selectFile(handle, name, status) {
   fileHandle = handle;
   fileName = name;
@@ -912,7 +913,7 @@ async function loadFile(file, handle) {
 async function openFile() {
   try {
     if (typeof window.showOpenFilePicker === 'function') {
-      const [handle] = await window.showOpenFilePicker({types:ncFileTypes});
+      const [handle] = await window.showOpenFilePicker({types: ncFileTypes(ncExtensions)});
       await loadFile(await handle.getFile(), handle);
     } else {
       byId('file').click();
@@ -1120,7 +1121,7 @@ const primitiveHelp = {
   facingAngle: 'Direction of parallel facing passes. At 0° they run along X. Positive angles turn toward +Y.',
   width: 'Total width of the band cut along the outline, in mm. It must be at least the tool diameter. A wider band needs multiple paths.',
   stepOver: 'Maximum sideways spacing between neighboring cuts, in mm. Smaller spacing adds more paths. It must be no greater than the tool diameter.',
-  retractBetween: 'Keep checked for flat depth passes with a return to Clearance Z. Turn off to descend along the contour without lifting. Available for a perimeter exactly one tool diameter wide.',
+  retractBetween: 'Keep checked for flat depth passes with a return to Clearance Z. Turn off to descend along the contour without lifting. Available for a rectangular pocket or a perimeter exactly one tool diameter wide. In a rectangular pocket the tool ramps down inside the pocket and links contours at cut feed.',
   surface: 'Work Z coordinate of the top surface, in mm. The cut ends at Surface Z minus Total depth.',
   clearance: 'Work Z height used for rapid travel between cuts, in mm. It must be above Surface Z and should clear the stock and fixtures.',
   depth: 'Positive distance to cut below Surface Z, in mm. Together with the maximum depth per pass, it determines the number of passes.',
@@ -1457,7 +1458,7 @@ function schedulePrimitiveDiagram() {
     const inputs = primitiveInput();
     const message = byId('primitive-diagram-message');
     try {
-      if (!DdcsPrimitives.canRampContour(type, inputs)) delete inputs.retractBetween;
+      if (!DdcsPrimitives.canStayDown(type, inputs)) delete inputs.retractBetween;
       const snippet = DdcsPrimitives.generate(type, inputs);
       const source = DdcsPrimitives.assemble(snippet);
       const sourceLines = source.split('\n');
@@ -1489,8 +1490,10 @@ function updatePrimitiveFields() {
       radius: ['circle'], angle: ['circle'], w: ['corners'], h: ['corners']};
     const eligible = DdcsPrimitives.canRampContour(type, values);
     if (id === 'retractBetween') {
-      byId('retract-rule').hidden = eligible;
-      if (!eligible) control.checked = true;
+      const canStayDown = DdcsPrimitives.canStayDown(type, values);
+      byId('retract-rule').hidden = canStayDown;
+      control.disabled = !canStayDown;
+      if (!canStayDown) control.checked = true;
     }
     const field = control.closest('.primitive-field');
     if (id === 'x' || id === 'y') {
@@ -1579,7 +1582,7 @@ function renderPrimitive() {
 
 function rememberPrimitive() {
   const retract = primitiveFields.querySelector('[data-primitive="retractBetween"]');
-  if (retract && !DdcsPrimitives.canRampContour(primitiveType.value, primitiveInput())) retract.checked = true;
+  if (retract && !DdcsPrimitives.canStayDown(primitiveType.value, primitiveInput())) retract.checked = true;
   primitiveSettings[primitiveKey()] = primitiveInput();
   updatePrimitiveFields();
   persist();
@@ -1602,7 +1605,7 @@ byId('primitive-insert').addEventListener('click', () => {
   try {
     const ddcsOnly = byId('command-set').value === 'ddcs';
     const input = primitiveInput();
-    if (!DdcsPrimitives.canRampContour(type, input)) delete input.retractBetween;
+    if (!DdcsPrimitives.canStayDown(type, input)) delete input.retractBetween;
     const snippet = DdcsPrimitives.generate(type, input);
     const asProgram = byId('primitive-as-program').checked && !DdcsPrimitives.types[type].template;
     const profile = byId('command-set').value;
@@ -1611,12 +1614,13 @@ byId('primitive-insert').addEventListener('click', () => {
     DdcsModel.validateCommands(text, ddcsOnly);
     if (asProgram) {
       replaceEditor(text, text.length);
+      run(undefined, 0);
     } else {
       const insertion = DdcsPrimitives.insert(program.value, text, program.selectionStart, type);
       replaceEditor(insertion.text, insertion.caret);
     }
     byId('program-panel').open = true;
-    primitiveMessage.textContent = asProgram ? 'Replaced editor text with a complete program. Undo is available.' :
+    primitiveMessage.textContent = asProgram ? 'Replaced editor text and loaded the complete program into the simulator. Undo is available.' :
       'Inserted ' + DdcsPrimitives.types[type].label.toLowerCase() + '.';
   } catch (error) {
     primitiveMessage.textContent = error.message;
@@ -1625,7 +1629,8 @@ byId('primitive-insert').addEventListener('click', () => {
 
 async function saveFile(asNew) {
   const content = byId('program').value;
-  const suggestedName = fileName || 'program.nc';
+  const extension = byId('save-extension').value;
+  const suggestedName = (fileName.replace(/\.[^.]+$/, '') || 'program') + extension;
   try {
     try {
       DdcsModel.validateCommands(content, byId('command-set').value === 'ddcs');
@@ -1642,7 +1647,7 @@ async function saveFile(asNew) {
         byId('file-status').textContent = 'Download requested · ' + suggestedName;
         return;
       }
-      target = await window.showSaveFilePicker({suggestedName, types:ncFileTypes});
+      target = await window.showSaveFilePicker({suggestedName, types: ncFileTypes([extension])});
     }
     if (!target) return;
     const stream = await target.createWritable();
@@ -1815,7 +1820,6 @@ showConfiguration();
 restore();
 if (!restored.configuration && configuration.type !== 'verticalMill') byId('tool-direction').value = 'configuration';
 updatePlanningLayout();
-if (!restored.values?.['command-set'] && restored.values?.['ddcs-commands']) byId('command-set').value = 'ddcs';
 updateEditorWidth(restored.editorWidth ?? Number(restored.values?.['editor-width'] ?? 55));
 updateCommandSet();
 updateMechanics();

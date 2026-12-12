@@ -27,8 +27,8 @@
   ];
   const arcOutput = field('arcOutput', 'Arc output', 'segments', ['segments', 'native XY']);
   const types = {
-    start: {label: 'Program start', template: 'G21\nG90\nG54'},
-    end: {label: 'Program end', template: 'M30'},
+    start: {label: 'Program start', template: 'G21\nG90\nG54\nM3 S3000'},
+    end: {label: 'Program end', template: 'M5\nM30'},
     rectangle: {label: 'Rectangle', fields: [...xy, field('w', 'Rectangle width', '30'), field('h', 'Rectangle height', '20'), ...fill, ...cut]},
     circle: {label: 'Circle', fields: [...xy, curve[0], curve[3], arcOutput, ...fill, ...cut]},
     arc: {label: 'Arc', fields: [...xy, ...curve, arcOutput, ...cut]},
@@ -60,6 +60,10 @@
       diameter > 0 && width === diameter;
   }
 
+  function canStayDown(type, input) {
+    return canRampContour(type, input) || (type === 'rectangle' && input.mode === 'pocket');
+  }
+
   function generate(type, input) {
     const spec = types[type];
     const comment = '; ' + spec.label;
@@ -83,13 +87,14 @@
     if (clearance <= surface) throw new Error('Clearance Z must be above the surface.');
     const x = number('x'), y = number('y');
     const passes = Math.ceil(depth / stepDown);
-    const rampContour = input.retractBetween === false;
-    if (rampContour && !canRampContour(type, input)) {
-      throw new Error('Continuous descent requires a perimeter cut one tool diameter wide.');
+    const stayDown = input.retractBetween === false;
+    const rampContour = stayDown && canRampContour(type, input);
+    if (stayDown && !canStayDown(type, input)) {
+      throw new Error('Continuous descent requires a perimeter cut one tool diameter wide or a rectangular pocket.');
     }
     const detail = type === 'circle' || type === 'rectangle' ? input.mode || 'perimeter' :
       type === 'holes' ? (input.layout || 'single') + ', ' + (input.holeMethod || 'drill') : '';
-    const lines = [comment + (detail ? ' (' + detail + ')' : '') + (rampContour ? ' · continuous contour ramp' : '') + ' · absolute XY, mm'];
+    const lines = [comment + (detail ? ' (' + detail + ')' : '') + (rampContour ? ' · continuous contour ramp' : stayDown ? ' · linked depth passes' : '') + ' · absolute XY, mm'];
     function limit(count) {
       if (!Number.isFinite(count) || count > 10000) throw new Error('Too many moves. Increase the step or chord tolerance.');
     }
@@ -341,6 +346,33 @@
       descendContour(paths[0]);
       return lines.join('\n');
     }
+    if (stayDown) {
+      // Alternate the order of the nested paths while retaining each contour's cut direction.
+      const inward = paths.flat();
+      const outward = paths.slice().reverse().flat();
+      const [X, Y] = inward[0];
+      block('G0', {Z: clearance});
+      block('G0', {X, Y});
+      let previousLayer;
+      for (let pass = 1; pass <= passes; pass++) {
+        const Z = surface - Math.min(pass * stepDown, depth);
+        const layer = pass % 2 ? inward : outward;
+        if (previousLayer) {
+          const [endX, endY] = previousLayer.at(-1);
+          // Ramp back along the last nonzero cut segment, then return to the shared endpoint.
+          const rampStart = previousLayer.findLast(([x, y]) => x !== endX || y !== endY) ?? [endX, endY];
+          const [rampX, rampY] = rampStart;
+          block('G1', {X: rampX, Y: rampY, Z, F: plunge});
+          block('G1', {X: endX, Y: endY, F: feed});
+        } else {
+          block('G1', {Z, F: plunge});
+        }
+        for (const [X, Y] of layer.slice(1)) block('G1', {X, Y, F: feed});
+        previousLayer = layer;
+      }
+      block('G0', {Z: clearance});
+      return lines.join('\n');
+    }
     limit(passes * paths.reduce((total, points) => total + points.length + 3, 0) + 1);
     for (let pass = 1; pass <= passes; pass++) {
       const z = surface - Math.min(pass * stepDown, depth);
@@ -367,7 +399,7 @@
       generate('end', {template: end ?? types.end.template})].join('\n');
   }
 
-  const primitives = {types, generate, insert, canRampContour, assemble};
+  const primitives = {types, generate, insert, canRampContour, canStayDown, assemble};
   if (typeof module !== 'undefined') module.exports = primitives;
   else globalThis.DdcsPrimitives = primitives;
 }());

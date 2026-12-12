@@ -4,7 +4,7 @@
 
 Use **Open NC** or paste the program into **NC program**. After editing, press **Load into simulator** to rebuild the preview. Switch **Line numbers** and **Operations** on as needed. Drag the divider to resize the editor and annotations.
 
-**Save** can update the opened file when the browser provides a writable file handle. **Save As** creates a copy and falls back to a download. Save the current NC text before refreshing the page if you want to keep it. The browser stores interface settings and primitive presets locally. The NC text stays in memory.
+**Save** can update the opened file when the browser provides a writable file handle. **Save As** creates a copy and falls back to a download. Choose the filename extension beside **Save As**. The editor text is saved as entered. Save the current NC text before refreshing the page if you want to keep it. The browser stores interface settings and primitive presets locally. The NC text stays in memory.
 
 ## Inspect the path
 

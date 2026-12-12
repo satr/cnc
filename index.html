@@ -8,11 +8,11 @@
   <script defer src="model.js?v=ddcs-native-arcs"></script>
   <script defer src="view.js?v=path-comparison"></script>
   <script defer src="settings.js"></script>
-  <script defer src="primitives.js?v=circle-arcs"></script>
+  <script defer src="primitives.js?v=pocket-links"></script>
   <script defer src="machine.js?v=machine-profiles"></script>
   <script defer src="physics.js?v=long-physics"></script>
   <script defer src="layouts.js?v=machine-diagrams"></script>
-  <script defer src="ui.js?v=circle-arcs"></script>
+  <script defer src="ui.js?v=pocket-links"></script>
 </head>
 <body>
   <main>
@@ -121,12 +121,20 @@
           <button id="open" type="button">Open</button>
           <button id="save" type="button" disabled>Save</button>
           <button id="save-as" type="button">Save As</button>
-          <input id="file" type="file" accept=".nc,.txt,.gcode" hidden aria-label="Open local NC file">
+          <select id="save-extension" aria-label="Save As file extension">
+            <option value=".nc" selected>.nc</option>
+            <option value=".ngc">.ngc</option>
+            <option value=".gcode">.gcode</option>
+            <option value=".tap">.tap</option>
+            <option value=".txt">.txt</option>
+          </select>
+          <span data-help-label="Save As file extension" data-help="Changes the filename extension for Save As. The G-code stays as entered, so use commands supported by your controller."></span>
+          <input id="file" type="file" accept=".nc,.ngc,.gcode,.tap,.txt" hidden aria-label="Open local NC file">
           <output id="file-status" aria-live="polite"></output>
         </div>
         <label>Command set
           <select id="command-set">
-            <option value="all">Generic controller</option>
+            <option value="all" selected>Generic controller</option>
             <option value="ddcs">DDCS V4.1 Fusion 360 post-processor</option>
           </select>
         </label>
@@ -170,16 +178,16 @@ M30</textarea>
       </div>
       <details id="primitives-panel" class="control-card">
         <summary>NC primitives</summary>
-        <p>Generated paths use absolute XY coordinates in millimeters and your clearance Z. For a perimeter one tool diameter wide, turn off Retract between passes to descend along the contour.</p>
+        <p>Generated paths use absolute XY coordinates in millimeters and your clearance Z. Turn off Retract between passes to link the layers of a rectangular pocket or descend along a perimeter one tool diameter wide.</p>
         <div class="primitive-workspace"><div class="primitive-form">
         <label>Primitive <select id="primitive-type"></select></label>
         <span data-help-label="Primitive" data-help="Choose the shape or program template to insert. Each shape remembers its own settings."></span>
         <div id="primitive-fields"></div>
-        <p id="retract-rule" hidden>Retracts are required for facing, pockets and wider perimeters. To turn them off, choose Perimeter and set the cut width equal to the tool diameter.</p>
+        <p id="retract-rule" hidden>This operation uses clearance moves between passes. To turn them off, choose a rectangular pocket or a perimeter one tool diameter wide.</p>
         <button id="primitive-default" type="button" hidden>Load default</button>
         <button id="primitive-insert" type="button">Insert into program</button>
         <label><input id="primitive-as-program" type="checkbox"> As program</label>
-        <span data-help-label="As program" data-help="Replace the editor contents with the selected shape between the saved start and end templates. Undo can restore the previous text."></span>
+        <span data-help-label="As program" data-help="Replace the editor contents with the selected shape between the saved start and end templates and load it into the simulator immediately. Undo can restore the previous text."></span>
         <output id="primitive-message" role="status"></output>
         </div>
         <figure id="primitive-diagram" data-center="Center" data-start="Start" data-end="End" data-floor="Final Z" data-step="Step down" data-height="Height" data-diameter="Hole Ø" data-sweep="Sweep" data-overrun-along="Along overrun" data-overrun-across="Across overrun" data-corner="Lower-left corner" data-hole-center="Hole center" data-first-hole="First hole" data-pattern-center="Pattern center" data-corner-hole="Lower-left hole" aria-labelledby="primitive-diagram-title">

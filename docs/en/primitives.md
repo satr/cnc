@@ -18,10 +18,12 @@ Rectangle and circle support **Perimeter**, **Pocket** and **Facing**. In **Faci
 
 For a perimeter one cutter diameter wide, turn off **Retract between passes** to descend along the contour. A helical hole requires a diameter larger than the cutter and no larger than twice the cutter diameter. Each hole finishes before the next starts.
 
-**Insert into program** adds the operation near the cursor. Enable **As program** to replace the editor contents with the start template, operation and end template. **Undo** restores the previous text. Use **Program start** and **Program end** to customize templates for each command set.
+**Insert into program** adds the operation near the cursor. Enable **As program** to replace the editor contents with the start template, operation and end template, then load it into the simulator at the start of playback. The built-in templates start the spindle clockwise at 3000 rpm and stop it at program end. **Undo** restores the previous text. Use **Program start** and **Program end** to customize templates for each command set.
 
 [Documentation index](../README.md)
 
 **Climb** and **Conventional** are also available for pockets and wider perimeters. The contours run from outside toward the center, with the remaining material assumed to be on the center side. The first full-width cut can engage both sides of the tool.
 
 For **Line**, choose **Wide cut** to sweep a band centered on the line. Set its cut width, tool diameter and stepover, then choose **Zigzag**, **Climb** or **Conventional**. The cut width must be greater than the tool diameter.
+
+For a rectangular pocket, turn off **Retract between passes** to link contours at cut feed and ramp into the next layer without lifting to Clearance Z.
