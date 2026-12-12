@@ -156,12 +156,15 @@
           <textarea id="program" wrap="off" aria-describedby="program-error" aria-label="NC program text" autocapitalize="off" autocomplete="off" required spellcheck="false">G21
 G90
 G54
+S3000
+M3
 G0 Z2
 G1 Z0 F60
 G1 X5 Y2 F60
 G1 X10 Y0 Z1 F60
 G1 X15 Y-2 F60
 G1 X20 Y0 Z2 F60
+M5
 M30</textarea>
           <div id="editor-splitter" role="separator" aria-label="Editor width" aria-orientation="vertical"
             aria-controls="program" aria-valuemin="25" aria-valuemax="85" aria-valuenow="55" tabindex="0"></div>
