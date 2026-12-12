@@ -29,7 +29,7 @@
   ];
   const arcOutput = field('arcOutput', 'Arc output', 'segments', ['segments', 'native XY']);
   const types = {
-    start: {label: 'Program start', template: 'G21\nG90\nG54\nM3 S3000'},
+    start: {label: 'Program start', template: 'G21\nG90\nG54\nS3000\nM3'},
     end: {label: 'Program end', template: 'M5\nM30'},
     rectangle: {label: 'Rectangle', fields: [...xy, field('w', 'Rectangle width', '30'), field('h', 'Rectangle height', '20'), ...fill, ...cut]},
     circle: {label: 'Circle', fields: [...xy, curve[0], curve[3], arcOutput, ...fill, ...cut]},
