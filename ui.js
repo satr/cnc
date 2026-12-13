@@ -1104,6 +1104,14 @@ compact.addEventListener('change', updatePlanningLayout);
 const primitiveType = byId('primitive-type');
 const primitiveFields = byId('primitive-fields');
 const primitiveMessage = byId('primitive-message');
+const primitiveFileStatus = byId('primitive-file-status');
+let primitiveRevision = 0;
+
+function clearPrimitiveMessages() {
+  primitiveRevision++;
+  primitiveMessage.textContent = '';
+  primitiveFileStatus.textContent = '';
+}
 for (const [type, spec] of Object.entries(DdcsPrimitives.types)) {
   primitiveType.add(new Option(spec.label, type));
 }
@@ -1652,7 +1660,7 @@ function renderPrimitive() {
   primitiveFields.replaceChildren();
   byId('retract-rule').hidden = !['rectangle', 'circle'].includes(primitiveType.value);
   byId('primitive-default').hidden = !template;
-  primitiveMessage.textContent = '';
+  clearPrimitiveMessages();
   byId('primitive-file-name').placeholder = primitiveBaseName();
   if (template) {
     renderTemplateEditor(template, saved, primitiveType.value, primitiveKey());
@@ -1700,6 +1708,7 @@ function renderPrimitive() {
 }
 
 function rememberPrimitive() {
+  clearPrimitiveMessages();
   const retract = primitiveFields.querySelector('[data-primitive="retractBetween"]');
   if (retract && !DdcsPrimitives.canStayDown(primitiveType.value, primitiveInput())) retract.checked = true;
   primitiveSettings[primitiveKey()] = {...primitiveSettings[primitiveKey()], ...primitiveInput()};
@@ -1718,6 +1727,8 @@ for (const event of ['input', 'change']) {
     if (target.dataset.primitive) rememberPrimitive();
   });
 }
+byId('primitive-as-program').addEventListener('change', clearPrimitiveMessages);
+byId('primitive-file-name').addEventListener('input', clearPrimitiveMessages);
 byId('primitive-default').addEventListener('click', () => {
   const source = primitiveFields.querySelector('textarea');
   source.value = DdcsPrimitives.types[primitiveType.value].template;
@@ -1772,7 +1783,7 @@ function saveName(value, fallback, extension) {
   };
 }
 
-async function writeNcFile(content, target, name, status) {
+async function writeNcFile(content, target, name, report) {
   if (!target) {
     const {suggestedName, extension} = name;
     if (typeof window.showSaveFilePicker === 'function') {
@@ -1784,7 +1795,7 @@ async function writeNcFile(content, target, name, status) {
     }
     if (!target) {
       downloadText(content, suggestedName, 'text/plain');
-      status.textContent = 'Download requested · ' + suggestedName;
+      report('Download requested · ' + suggestedName);
       return;
     }
   }
@@ -1796,7 +1807,7 @@ async function writeNcFile(content, target, name, status) {
     await stream.abort().catch(() => {});
     throw error;
   }
-  status.textContent = target.name + ' · saved';
+  report(target.name + ' · saved');
   return target;
 }
 
@@ -1815,7 +1826,7 @@ async function saveFile(asNew) {
   try {
     const name = asNew ? saveName(byId('program-file-name').value, 'program', byId('save-extension').value) : undefined;
     if (!asNew && !fileHandle) return;
-    const target = await writeNcFile(content, asNew ? undefined : fileHandle, name, status);
+    const target = await writeNcFile(content, asNew ? undefined : fileHandle, name, message => { status.textContent = message; });
     if (target) selectFile(target, target.name, 'saved');
     persist();
   } catch (error) {
@@ -1832,7 +1843,10 @@ byId('save-as').addEventListener('click', () => saveFile(true));
 
 const primitiveSaveTargets = new Map();
 async function savePrimitive(asNew) {
-  const status = byId('primitive-file-status');
+  const revision = primitiveRevision;
+  const report = message => {
+    if (revision === primitiveRevision) primitiveFileStatus.textContent = message;
+  };
   try {
     const {text} = generatedPrimitive();
     const key = primitiveKey();
@@ -1840,13 +1854,13 @@ async function savePrimitive(asNew) {
     const name = saveName(field.value, primitiveBaseName());
     const previous = primitiveSaveTargets.get(key);
     const target = await writeNcFile(text + '\n',
-      !asNew && previous?.suggestedName === name.suggestedName ? previous.handle : undefined, name, status);
+      !asNew && previous?.suggestedName === name.suggestedName ? previous.handle : undefined, name, report);
     if (target) {
       primitiveSaveTargets.set(key, {handle: target, suggestedName: name.suggestedName});
     }
     persist();
   } catch (error) {
-    if (error.name !== 'AbortError') status.textContent = error.message;
+    if (error.name !== 'AbortError') report(error.message);
   }
 }
 byId('primitive-save').addEventListener('click', () => savePrimitive(false));
