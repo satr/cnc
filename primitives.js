@@ -412,7 +412,60 @@
       generate('end', {template: end ?? types.end.template})].join('\n');
   }
 
-  const primitives = {types, generate, insert, canRampContour, canStayDown, assemble};
+  const templateCommands = {
+    units: ['G20', 'G21'], positioning: ['G90', 'G91'], plane: ['G17', 'G18', 'G19'],
+    offset: ['G54', 'G55', 'G56', 'G57', 'G58', 'G59'],
+    spindle: ['M3', 'M4', 'M5'], coolant: ['M7', 'M8', 'M9'], end: ['M2', 'M30']
+  };
+
+  function templateWords(source) {
+    // Mask comments in place so edits retain their original source offsets.
+    let depth = 0;
+    let lineComment = false;
+    const code = source.replace(/[\s\S]/g, character => {
+      if (character === '\n') lineComment = false;
+      if (lineComment) return ' ';
+      if (!depth && character === ';') lineComment = true;
+      if (character === '(') depth++;
+      if (depth && character === ')') {
+        depth--;
+        return ' ';
+      }
+      return lineComment || depth ? ' ' : character;
+    });
+    return Array.from(code.matchAll(/([A-Z])([+-]?(?:\d+(?:\.\d*)?|\.\d+))/gi), match => ({
+      code: match[1].toUpperCase() + Number(match[2]),
+      start: match.index,
+      end: match.index + match[0].length
+    }));
+  }
+
+  function matchesTemplateCommand(word, id) {
+    return id === 'speed' ? word.code.startsWith('S') : templateCommands[id].includes(word.code);
+  }
+
+  function readTemplateCommands(source, ids) {
+    const words = templateWords(source);
+    return Object.fromEntries(ids.map(id => [id, words.findLast(word => matchesTemplateCommand(word, id))?.code]));
+  }
+
+  function editTemplateCommand(source, id, command) {
+    const words = templateWords(source);
+    const matches = words.filter(word => matchesTemplateCommand(word, id));
+    if (!command) {
+      for (const {start, end} of matches.reverse()) source = source.slice(0, start) + source.slice(end);
+      return source;
+    }
+    const last = matches.at(-1);
+    if (last) return source.slice(0, last.start) + command + source.slice(last.end);
+    const next = words.find(word => matchesTemplateCommand(word, 'end') ||
+      (id === 'speed' && ['M3', 'M4'].includes(word.code)));
+    if (!next) return source + (source && !source.endsWith('\n') ? '\n' : '') + command;
+    const start = source.lastIndexOf('\n', next.start - 1) + 1;
+    return source.slice(0, start) + command + '\n' + source.slice(start);
+  }
+
+  const primitives = {types, generate, insert, canRampContour, canStayDown, assemble, templateCommands, readTemplateCommands, editTemplateCommand};
   if (typeof module !== 'undefined') module.exports = primitives;
   else globalThis.DdcsPrimitives = primitives;
 }());

@@ -466,9 +466,14 @@ function refreshProgramLines() {
     lineDisplay.replaceChildren();
     return;
   }
+  renderCommandLines(lineDisplay, program.value, numbers, descriptions);
+  syncProgramScroll();
+}
+
+function renderCommandLines(display, source, numbers = false, descriptions = true) {
   const rows = document.createDocumentFragment();
   const ddcsOnly = byId('command-set').value === 'ddcs';
-  for (const {line, description, unsupported} of DdcsModel.programLines(program.value, ddcsOnly)) {
+  for (const {line, description, unsupported} of DdcsModel.programLines(source, ddcsOnly)) {
     const row = document.createElement('div');
     if (numbers) {
       const number = document.createElement('span');
@@ -486,8 +491,7 @@ function refreshProgramLines() {
     }
     rows.append(row);
   }
-  lineDisplay.replaceChildren(rows);
-  syncProgramScroll();
+  display.replaceChildren(rows);
 }
 
 function highlightProgramLine(line) {
@@ -618,33 +622,39 @@ for (const id of ['line-numbers', 'line-descriptions']) {
 }
 const splitter = byId('editor-splitter');
 function updateEditorWidth(width) {
-  const percent = Math.max(25, Math.min(85, Math.round(width)));
-  splitter.setAttribute('aria-valuenow', percent);
-  splitter.parentElement.style.setProperty('--editor-ratio', percent / 100);
+  resizeEditor(splitter, width);
   syncProgramScroll();
 }
-function moveSplitter(event) {
-  const box = splitter.parentElement.getBoundingClientRect();
-  const width = box.width - splitter.offsetWidth;
-  if (width > 0) updateEditorWidth(100 * (event.clientX - box.left - splitter.offsetWidth / 2) / width);
+function resizeEditor(divider, width) {
+  const percent = Math.max(25, Math.min(85, Math.round(width)));
+  divider.setAttribute('aria-valuenow', percent);
+  divider.parentElement.style.setProperty('--editor-ratio', percent / 100);
 }
-splitter.addEventListener('pointerdown', event => {
-  if (!event.isPrimary || event.button !== 0) return;
-  splitter.setPointerCapture(event.pointerId);
-  moveSplitter(event);
-});
-splitter.addEventListener('pointermove', event => {
-  if (splitter.hasPointerCapture(event.pointerId)) moveSplitter(event);
-});
-splitter.addEventListener('lostpointercapture', persist);
-splitter.addEventListener('keydown', event => {
-  const width = Number(splitter.getAttribute('aria-valuenow'));
-  const keys = {ArrowLeft: width - 5, ArrowRight: width + 5, Home: 25, End: 85};
-  if (!Object.hasOwn(keys, event.key)) return;
-  event.preventDefault();
-  updateEditorWidth(keys[event.key]);
-  persist();
-});
+function bindEditorSplitter(divider, resize, commit) {
+  function move(event) {
+    const box = divider.parentElement.getBoundingClientRect();
+    const width = box.width - divider.offsetWidth;
+    if (width > 0) resize(100 * (event.clientX - box.left - divider.offsetWidth / 2) / width);
+  }
+  divider.addEventListener('pointerdown', event => {
+    if (!event.isPrimary || event.button !== 0) return;
+    divider.setPointerCapture(event.pointerId);
+    move(event);
+  });
+  divider.addEventListener('pointermove', event => {
+    if (divider.hasPointerCapture(event.pointerId)) move(event);
+  });
+  divider.addEventListener('lostpointercapture', commit);
+  divider.addEventListener('keydown', event => {
+    const width = Number(divider.getAttribute('aria-valuenow'));
+    const keys = {ArrowLeft: width - 5, ArrowRight: width + 5, Home: 25, End: 85};
+    if (!Object.hasOwn(keys, event.key)) return;
+    event.preventDefault();
+    resize(keys[event.key]);
+    commit();
+  });
+}
+bindEditorSplitter(splitter, updateEditorWidth, persist);
 
 function seek(time) {
   currentTime = time;
@@ -1537,6 +1547,105 @@ const primitiveGroups = [
   {title: 'Toolpath', ids: ['contourSide', 'width', 'stepOver', 'facingAngle', 'facingMethod', 'contourMethod', 'facingRotation', 'overrunAlong', 'overrunAcross', 'arcOutput', 'tolerance']}
 ];
 
+const templateOptions = {
+  units: ['Units', 'G21', ['Inches', 'Millimeters']],
+  positioning: ['Positioning', 'G90', ['Absolute coordinates', 'Relative coordinates']],
+  plane: ['Plane', 'G17', ['XY plane', 'XZ plane', 'YZ plane']],
+  offset: ['Work offset', 'G54', ['Work offset 1', 'Work offset 2', 'Work offset 3', 'Work offset 4', 'Work offset 5', 'Work offset 6']],
+  spindle: ['Spindle', 'M3', ['Start clockwise', 'Start counterclockwise', 'Stop spindle']],
+  coolant: ['Coolant', 'M9', ['Mist on', 'Flood on', 'Coolant off']],
+  end: ['Program end', 'M30', ['End program (M2)', 'End program (M30)']]
+};
+
+function renderTemplateEditor(template, saved, type, key) {
+  const editor = document.createElement('div');
+  editor.className = 'program-editor';
+  const source = document.createElement('textarea');
+  source.id = 'template-commands';
+  source.dataset.primitive = 'template';
+  source.setAttribute('aria-label', 'Template commands');
+  source.wrap = 'off';
+  source.spellcheck = false;
+  source.value = saved.template ?? template;
+  const display = document.createElement('div');
+  display.className = 'command-lines';
+  display.setAttribute('aria-label', 'Template command descriptions');
+  const divider = document.createElement('div');
+  divider.className = 'editor-divider';
+  divider.tabIndex = 0;
+  divider.setAttribute('role', 'separator');
+  divider.setAttribute('aria-label', 'Template editor width');
+  divider.setAttribute('aria-orientation', 'vertical');
+  divider.setAttribute('aria-controls', source.id);
+  divider.setAttribute('aria-valuemin', '25');
+  divider.setAttribute('aria-valuemax', '85');
+  editor.append(source, divider, display);
+  const syncScroll = () => { display.scrollTop = source.scrollTop; };
+  source.addEventListener('scroll', syncScroll);
+  bindEditorSplitter(divider, width => { resizeEditor(divider, width); syncScroll(); }, () => {
+    primitiveSettings[key] = {...primitiveSettings[key], editorWidth: Number(divider.getAttribute('aria-valuenow'))};
+    persist();
+  });
+  resizeEditor(divider, saved.editorWidth ?? 55);
+
+  const controls = document.createElement('fieldset');
+  controls.className = 'primitive-group template-options';
+  const legend = document.createElement('legend');
+  legend.textContent = 'Common commands';
+  controls.append(legend);
+  const ids = type === 'start' ? ['units', 'positioning', 'plane', 'offset', 'speed', 'spindle', 'coolant'] :
+    ['spindle', 'coolant', 'end'];
+  const rows = ids.map(id => {
+    const row = document.createElement('div');
+    const toggle = document.createElement('input');
+    toggle.type = 'checkbox';
+    const value = document.createElement(id === 'speed' ? 'input' : 'select');
+    const [label, fallback, labels] = templateOptions[id] ?? ['Set spindle speed', 'S3000'];
+    toggle.setAttribute('aria-label', 'Include ' + label.toLowerCase());
+    value.setAttribute('aria-label', label);
+    if (id === 'speed') {
+      value.type = 'text';
+      value.inputMode = 'decimal';
+      row.append(toggle, 'S', value, 'rpm · ' + label);
+    } else {
+      DdcsPrimitives.templateCommands[id].forEach((code, index) => value.add(new Option(code + ' · ' + labels[index], code)));
+      row.append(toggle, value);
+    }
+    controls.append(row);
+    function apply() {
+      const rpm = id === 'speed' ? DdcsSettings.decimal(value.value) : undefined;
+      if (toggle.checked && id === 'speed' && !(Number.isFinite(rpm) && rpm >= 0)) {
+        value.setCustomValidity('Enter a nonnegative spindle speed.');
+        value.reportValidity();
+        return;
+      }
+      value.setCustomValidity('');
+      const next = toggle.checked ? (id === 'speed' ? 'S' + rpm : value.value) : '';
+      source.value = DdcsPrimitives.editTemplateCommand(source.value, id, next);
+      source.dispatchEvent(new Event('input', {bubbles: true}));
+    }
+    toggle.addEventListener('change', apply);
+    value.addEventListener('change', apply);
+    return {id, toggle, value, fallback: type === 'end' && id === 'spindle' ? 'M5' : fallback};
+  });
+
+  function refresh() {
+    renderCommandLines(display, source.value);
+    syncScroll();
+    const commands = DdcsPrimitives.readTemplateCommands(source.value, ids);
+    for (const {id, toggle, value, fallback} of rows) {
+      const command = commands[id];
+      toggle.checked = Boolean(command);
+      value.disabled = !command;
+      value.value = id === 'speed' ? (command ?? fallback).slice(1) : command ?? fallback;
+      value.setCustomValidity('');
+    }
+  }
+  source.addEventListener('input', refresh);
+  primitiveFields.append(editor, controls);
+  refresh();
+}
+
 function renderPrimitive() {
   const {template, fields} = DdcsPrimitives.types[primitiveType.value];
   const saved = primitiveSettings[primitiveKey()] || {};
@@ -1546,9 +1655,14 @@ function renderPrimitive() {
   byId('primitive-as-program').disabled = Boolean(template);
   primitiveMessage.textContent = '';
   byId('primitive-file-name').placeholder = primitiveBaseName();
+  if (template) {
+    renderTemplateEditor(template, saved, primitiveType.value, primitiveKey());
+    schedulePrimitiveDiagram();
+    return;
+  }
   const controls = new Map();
-  for (const {id, label, value, options} of fields || [{id: 'template', label: 'Template commands', value: template}]) {
-    const control = document.createElement(template ? 'textarea' : options ? 'select' : 'input');
+  for (const {id, label, value, options} of fields) {
+    const control = document.createElement(options ? 'select' : 'input');
     const field = document.createElement('div');
     field.className = 'primitive-field';
     const wrapper = document.createElement('label');
@@ -1562,7 +1676,7 @@ function renderPrimitive() {
       caption.className = 'primitive-label';
       caption.textContent = label;
       wrapper.append(caption, control);
-      if (!template && !options) control.inputMode = 'decimal';
+      if (!options) control.inputMode = 'decimal';
     }
     control.dataset.primitive = id;
     if (options) for (const option of options) control.add(new Option(option, option));
@@ -1570,22 +1684,18 @@ function renderPrimitive() {
     field.append(wrapper, makeInfo(label, primitiveHelp[id] || ''));
     controls.set(id, field);
   }
-  if (template) {
-    primitiveFields.append(controls.get('template'));
-  } else {
-    for (const {title, ids} of primitiveGroups) {
-      const members = ids.filter(id => controls.has(id));
-      if (!members.length) continue;
-      const group = document.createElement('fieldset');
-      group.className = 'primitive-group';
-      const legend = document.createElement('legend');
-      legend.textContent = title;
-      const grid = document.createElement('div');
-      grid.className = 'primitive-group-grid';
-      for (const id of members) grid.append(controls.get(id));
-      group.append(legend, grid);
-      primitiveFields.append(group);
-    }
+  for (const {title, ids} of primitiveGroups) {
+    const members = ids.filter(id => controls.has(id));
+    if (!members.length) continue;
+    const group = document.createElement('fieldset');
+    group.className = 'primitive-group';
+    const legend = document.createElement('legend');
+    legend.textContent = title;
+    const grid = document.createElement('div');
+    grid.className = 'primitive-group-grid';
+    for (const id of members) grid.append(controls.get(id));
+    group.append(legend, grid);
+    primitiveFields.append(group);
   }
   updatePrimitiveFields();
 }
@@ -1593,7 +1703,7 @@ function renderPrimitive() {
 function rememberPrimitive() {
   const retract = primitiveFields.querySelector('[data-primitive="retractBetween"]');
   if (retract && !DdcsPrimitives.canStayDown(primitiveType.value, primitiveInput())) retract.checked = true;
-  primitiveSettings[primitiveKey()] = primitiveInput();
+  primitiveSettings[primitiveKey()] = {...primitiveSettings[primitiveKey()], ...primitiveInput()};
   updatePrimitiveFields();
   persist();
 }
@@ -1604,11 +1714,15 @@ function updateCommandSet() {
 }
 byId('command-set').addEventListener('change', updateCommandSet);
 primitiveType.addEventListener('change', () => { renderPrimitive(); persist(); });
-primitiveFields.addEventListener('input', rememberPrimitive);
-primitiveFields.addEventListener('change', rememberPrimitive);
+for (const event of ['input', 'change']) {
+  primitiveFields.addEventListener(event, ({target}) => {
+    if (target.dataset.primitive) rememberPrimitive();
+  });
+}
 byId('primitive-default').addEventListener('click', () => {
-  primitiveFields.querySelector('textarea').value = DdcsPrimitives.types[primitiveType.value].template;
-  rememberPrimitive();
+  const source = primitiveFields.querySelector('textarea');
+  source.value = DdcsPrimitives.types[primitiveType.value].template;
+  source.dispatchEvent(new Event('input', {bubbles: true}));
 });
 function primitiveBaseName() {
   return DdcsPrimitives.types[primitiveType.value].label.toLowerCase().replaceAll(' ', '-');
