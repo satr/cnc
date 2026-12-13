@@ -32,9 +32,13 @@ const fields = ['line-numbers', 'line-descriptions', 'command-set', 'program-fil
 let storage;
 try { storage = globalThis.localStorage; } catch { /* Local storage may be disabled. */ }
 const disclaimer = byId('use-disclaimer');
-const disclaimerKey = 'cnc-simulator-educational-use-v2';
+const disclaimerKey = 'cnc-simulator-educational-use';
 let acceptedDisclaimer = false;
-try { acceptedDisclaimer = storage?.getItem(disclaimerKey) === 'accepted'; } catch { /* Storage is optional. */ }
+try {
+  acceptedDisclaimer = [disclaimerKey, disclaimerKey + '-v2', disclaimerKey + '-v1']
+    .some(key => storage?.getItem(key) === 'accepted');
+  if (acceptedDisclaimer) storage.setItem(disclaimerKey, 'accepted');
+} catch { /* Storage is optional. */ }
 if (!acceptedDisclaimer) {
   const agreement = byId('accept-disclaimer');
   const proceed = byId('continue-to-simulator');

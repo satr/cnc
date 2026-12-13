@@ -12,7 +12,7 @@
   <script defer src="machine.js?v=machine-profiles"></script>
   <script defer src="physics.js?v=long-physics"></script>
   <script defer src="layouts.js?v=machine-diagrams"></script>
-  <script defer src="ui.js?v=liability-v2"></script>
+  <script defer src="ui.js?v=simulator-agreement"></script>
 </head>
 <body>
   <dialog id="use-disclaimer" aria-labelledby="use-disclaimer-title" aria-describedby="use-disclaimer-description">
@@ -22,6 +22,7 @@
         <p>The simulator and its output are provided as is, without any express or implied warranties, including warranties of accuracy or fitness for a particular purpose. You assume all risks of using or relying on them.</p>
         <p>Simulations and generated G-code can contain errors. Using them to operate a physical CNC machine is not recommended.</p>
         <p>To the fullest extent permitted by applicable law, the authors and contributors disclaim all liability for claims, losses, damages, or injuries arising from use of, inability to use, or reliance on the simulator or its output. This includes direct and indirect damages, equipment damage, personal injury, and death, regardless of the legal basis of the claim.</p>
+        <p>This agreement may change at any time. Check the <a href="https://github.com/satr/cnc#simulator-use-agreement">repository README</a> for the current text and its update history.</p>
       </div>
       <label class="disclaimer-agreement"><input id="accept-disclaimer" type="checkbox" required autofocus> I accept this agreement.</label>
       <button id="continue-to-simulator" type="submit" disabled>Continue to simulator</button>
@@ -281,7 +282,7 @@ M30</textarea>
     </form>
     <footer>
       <a href="https://github.com/satr/cnc">GitHub repository</a>
-      · <a href="https://satr.github.io/cnc/">Hosted simulator</a>
+      · <a href="https://satr.github.io/cnc/">Hosted simulator</a> · <a href="https://github.com/satr/cnc#simulator-use-agreement">Use agreement</a>
       · <a href="https://github.com/satr/cnc/tree/main/docs">Documentation</a>
     </footer>
   </main>
