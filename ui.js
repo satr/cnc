@@ -32,7 +32,7 @@ const fields = ['line-numbers', 'line-descriptions', 'command-set', 'program-fil
 let storage;
 try { storage = globalThis.localStorage; } catch { /* Local storage may be disabled. */ }
 const disclaimer = byId('use-disclaimer');
-const disclaimerKey = 'cnc-simulator-educational-use-v1';
+const disclaimerKey = 'cnc-simulator-educational-use-v2';
 let acceptedDisclaimer = false;
 try { acceptedDisclaimer = storage?.getItem(disclaimerKey) === 'accepted'; } catch { /* Storage is optional. */ }
 if (!acceptedDisclaimer) {
