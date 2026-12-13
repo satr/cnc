@@ -303,3 +303,20 @@ path.diagram-plunge { fill: none; stroke: #cbb5f7; stroke-width: 1.35; }
 }
 #layout-preview .configuration-leader { fill: none; stroke: #b7c9db; stroke-width: 1; }
 #layout-preview .configuration-fixed { color: #e7eef5; font-size: 11px; }
+
+#use-disclaimer {
+  box-sizing: border-box;
+  width: min(32rem, calc(100% - 2rem));
+  max-height: calc(100dvh - 2rem);
+  overflow: auto;
+  padding: clamp(1rem, 4vw, 1.5rem);
+  border: 1px solid #627d96;
+  border-radius: .6rem;
+  background: #162431;
+  color: #e7eef5;
+}
+#use-disclaimer::backdrop { background: rgb(5 12 20 / 78%); }
+#use-disclaimer h2 { margin: 0 0 .75rem; }
+.disclaimer-agreement { display: flex; align-items: center; gap: .55rem; margin-block: 1rem; }
+.disclaimer-agreement input { flex: none; }
+#continue-to-simulator { max-width: 100%; }

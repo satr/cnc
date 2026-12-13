@@ -31,6 +31,26 @@ const fields = ['line-numbers', 'line-descriptions', 'command-set', 'program-fil
   'grid-step', 'tool-direction', 'show-programmed-path', 'show-calculated-path', 'show-physics-path', ...toolRotationIds];
 let storage;
 try { storage = globalThis.localStorage; } catch { /* Local storage may be disabled. */ }
+const disclaimer = byId('use-disclaimer');
+const disclaimerKey = 'cnc-simulator-educational-use-v1';
+let acceptedDisclaimer = false;
+try { acceptedDisclaimer = storage?.getItem(disclaimerKey) === 'accepted'; } catch { /* Storage is optional. */ }
+if (!acceptedDisclaimer) {
+  const agreement = byId('accept-disclaimer');
+  const proceed = byId('continue-to-simulator');
+  agreement.checked = false;
+  proceed.disabled = true;
+  agreement.addEventListener('change', () => { proceed.disabled = !agreement.checked; });
+  disclaimer.addEventListener('cancel', event => event.preventDefault());
+  disclaimer.querySelector('form').addEventListener('submit', event => {
+    if (!agreement.checked) {
+      event.preventDefault();
+      return;
+    }
+    try { storage?.setItem(disclaimerKey, 'accepted'); } catch { /* Continue without remembering it. */ }
+  });
+  disclaimer.showModal();
+}
 const restored = DdcsSettings.load(storage);
 const compact = window.matchMedia('(max-width: 760px)');
 const drawerIds = ['program-panel', 'setup-panel', 'display-panel', 'configuration-panel'];
