@@ -409,7 +409,7 @@
 
   function assemble(snippet, start, end) {
     return [generate('start', {template: start ?? types.start.template}), snippet,
-      generate('end', {template: end ?? types.end.template})].join('\n');
+      generate('end', {template: end ?? types.end.template})].filter(Boolean).join('\n');
   }
 
   const templateCommands = {

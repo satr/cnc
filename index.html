@@ -8,11 +8,11 @@
   <script defer src="model.js?v=spindle-description"></script>
   <script defer src="view.js?v=path-comparison"></script>
   <script defer src="settings.js"></script>
-  <script defer src="primitives.js?v=template-editor"></script>
+  <script defer src="primitives.js?v=template-options"></script>
   <script defer src="machine.js?v=machine-profiles"></script>
   <script defer src="physics.js?v=long-physics"></script>
   <script defer src="layouts.js?v=machine-diagrams"></script>
-  <script defer src="ui.js?v=template-editor"></script>
+  <script defer src="ui.js?v=template-options"></script>
 </head>
 <body>
   <main>
@@ -198,7 +198,7 @@ M30</textarea>
         </div>
         <button id="primitive-insert" type="button">Insert into program</button>
         <label><input id="primitive-as-program" type="checkbox"> As program</label>
-        <span data-help-label="As program" data-help="Replace the editor contents with the selected shape between the saved start and end templates and load it into the simulator immediately. Undo can restore the previous text."></span>
+        <span data-help-label="As program" data-help="Insert replaces the editor with a program and loads it into the simulator. For a shape, this includes the start, shape, and end. For a template, this combines the start and end without a shape. Undo can restore the previous text."></span>
         <output id="primitive-message" role="status"></output>
         </div>
         <figure id="primitive-diagram" data-center="Center" data-start="Start" data-end="End" data-floor="Final Z" data-step="Step down" data-diameter="Hole Ø" data-sweep="Sweep" data-overrun-along="Along overrun" data-overrun-across="Across overrun" data-corner="Lower-left corner" data-hole-center="Hole center" data-first-hole="First hole" data-pattern-center="Pattern center" data-corner-hole="Lower-left hole" aria-labelledby="primitive-diagram-title">

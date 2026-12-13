@@ -18,7 +18,7 @@ Rectangle and circle support **Perimeter**, **Pocket** and **Facing**. In **Faci
 
 For a perimeter one cutter diameter wide, turn off **Retract between passes** to descend along the contour. A helical hole requires a diameter larger than the cutter and no larger than twice the cutter diameter. Each hole finishes before the next starts.
 
-**Insert into program** adds the operation near the cursor. Enable **As program** to replace the editor contents with the start template, operation and end template, then load it into the simulator at the start of playback. The built-in templates start the spindle clockwise at 3000 rpm and stop it at program end. **Undo** restores the previous text. Use **Program start** and **Program end** to customize templates for each command set.
+**Insert into program** adds the operation near the cursor. Enable **As program** to replace the editor contents with the start template, operation and end template, then load it into the simulator at the start of playback. The built-in templates start the spindle clockwise at 3000 rpm and stop it at program end. When used with either template, **As program** combines the start and end without a shape. **Undo** restores the previous text. Use **Program start** and **Program end** to customize templates for each command set.
 
 [Documentation index](../README.md)
 
@@ -32,4 +32,4 @@ For a rectangular or circular perimeter or an arc, set **Tool diameter** and **T
 
 Use **File name**, **Save**, or **Save As** in the primitive form to export its NC text directly. Enable **As program** to include the saved start and end templates. Export leaves the editor and preview intact. The default extension is `.nc`.
 
-In **Program start** and **Program end**, the command descriptions scroll with the template text. Drag the divider or use its arrow keys to resize the panes. **Common commands** shows the last active occurrence of each setting. Editing an option updates the last occurrence, and clearing its checkbox removes all occurrences of that setting from the template. Comments remain in the text.
+In **Program start** and **Program end**, the command descriptions scroll with the template text. Drag the divider or use its arrow keys to resize the panes. **Common commands**, above the editor, shows the last active occurrence of each setting. Editing an option updates the last occurrence, and clearing its checkbox removes all occurrences of that setting from the template. Comments remain in the text.

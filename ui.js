@@ -1642,7 +1642,7 @@ function renderTemplateEditor(template, saved, type, key) {
     }
   }
   source.addEventListener('input', refresh);
-  primitiveFields.append(editor, controls);
+  primitiveFields.append(controls, editor);
   refresh();
 }
 
@@ -1652,7 +1652,6 @@ function renderPrimitive() {
   primitiveFields.replaceChildren();
   byId('retract-rule').hidden = !['rectangle', 'circle'].includes(primitiveType.value);
   byId('primitive-default').hidden = !template;
-  byId('primitive-as-program').disabled = Boolean(template);
   primitiveMessage.textContent = '';
   byId('primitive-file-name').placeholder = primitiveBaseName();
   if (template) {
@@ -1733,10 +1732,12 @@ function generatedPrimitive() {
   const profile = byId('command-set').value;
   const input = primitiveInput();
   if (!DdcsPrimitives.canStayDown(type, input)) delete input.retractBetween;
-  const snippet = DdcsPrimitives.generate(type, input);
-  const asProgram = byId('primitive-as-program').checked && !DdcsPrimitives.types[type].template;
-  const text = asProgram ? DdcsPrimitives.assemble(snippet, primitiveSettings['start-' + profile]?.template,
-    primitiveSettings['end-' + profile]?.template) : snippet;
+  const asProgram = byId('primitive-as-program').checked;
+  const isTemplate = Boolean(DdcsPrimitives.types[type].template);
+  const snippet = asProgram && isTemplate ? '' : DdcsPrimitives.generate(type, input);
+  const start = type === 'start' ? input.template : primitiveSettings['start-' + profile]?.template;
+  const end = type === 'end' ? input.template : primitiveSettings['end-' + profile]?.template;
+  const text = asProgram ? DdcsPrimitives.assemble(snippet, start, end) : snippet;
   DdcsModel.validateCommands(text, profile === 'ddcs');
   return {type, text, asProgram};
 }
