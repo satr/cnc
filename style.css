@@ -134,8 +134,6 @@ th .info[open] { display:block; }
 :is(#editor-splitter, .editor-divider) { cursor: col-resize; touch-action: none; display: grid; place-items: center; }
 :is(#editor-splitter, .editor-divider)[hidden], :is(#program-lines, .command-lines)[hidden] { display: none; }
 :is(#editor-splitter, .editor-divider)::before { content: ''; width: 4px; height: 2rem; background: #8bc6ff; border-radius: 2px; }
-.template-options > div { display: flex; align-items: center; flex-wrap: wrap; gap: .35rem; margin-block: .25rem; }
-.template-options input[type="text"] { width: 7ch; }
 .view-metrics { padding: .35rem .65rem .6rem; font-size: .75rem; font-variant-numeric: tabular-nums; }
 .view-metrics p { margin: .15rem 0; height: 1.4em; line-height: 1.4; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
 .view-metrics table { margin: .35rem 0; table-layout: fixed; }
@@ -155,6 +153,23 @@ th .info[open] { display:block; }
 #primitive-fields label { display: grid; gap: .2rem; }
 #primitive-fields .primitive-field[hidden] { display: none; }
 #primitive-fields input, #primitive-fields select { box-sizing: border-box; width: 100%; }
+.template-options > div {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  align-items: center;
+  column-gap: .5rem;
+  margin-block: .3rem;
+}
+#primitive-fields .template-options input[type="checkbox"] { width: 1.1rem; height: 1.1rem; margin: 0; }
+.template-setting { min-width: 0; }
+.template-setting select { min-width: 0; }
+.template-speed { display: flex; align-items: center; gap: .4rem; }
+#primitive-fields .template-speed input { width: 8ch; min-width: 0; }
+.template-options > div > .info { display: contents; }
+.template-options > div > .info > summary { grid-column: 3; grid-row: 1; }
+.template-options > div > .info:not([open]) > span { display: none; }
+.template-options > div > .info > span { max-width: none; margin-block: .35rem; }
+.template-options > div > .info::details-content { grid-column: 2 / -1; }
 #primitive-message { display: block; overflow-wrap: anywhere; }
 
 #setup-panel table { table-layout: fixed; }

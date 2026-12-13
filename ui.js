@@ -1565,6 +1565,17 @@ const templateOptions = {
   end: ['Program end', 'M30', ['End program (M2)', 'End program (M30)']]
 };
 
+const templateHelp = {
+  units: 'G20 interprets dimensions in inches. G21 interprets them in millimeters. The generated shapes use millimeters.',
+  positioning: 'G90 measures each target from the work origin. G91 measures each move from the current position. The generated shapes use absolute coordinates.',
+  plane: 'G17 selects XY, G18 selects XZ, and G19 selects YZ for circular interpolation.',
+  offset: 'G54–G59 select a stored work coordinate system. Each one can have a different origin on the machine.',
+  speed: 'S sets the requested spindle speed in revolutions per minute. Set it before M3 or M4 to start at that speed.',
+  spindle: 'M3 starts the spindle clockwise, M4 starts it counterclockwise, and M5 stops it.',
+  coolant: 'M7 turns on mist, M8 turns on flood coolant, and M9 turns coolant off. The effect depends on the machine setup.',
+  end: 'M2 and M30 mark the end of the program. Any reset or rewind behavior depends on the controller.'
+};
+
 function renderTemplateEditor(template, saved, type, key) {
   const editor = document.createElement('div');
   editor.className = 'program-editor';
@@ -1609,16 +1620,20 @@ function renderTemplateEditor(template, saved, type, key) {
     toggle.type = 'checkbox';
     const value = document.createElement(id === 'speed' ? 'input' : 'select');
     const [label, fallback, labels] = templateOptions[id] ?? ['Set spindle speed', 'S3000'];
+    const setting = document.createElement('div');
+    setting.className = 'template-setting';
     toggle.setAttribute('aria-label', 'Include ' + label.toLowerCase());
     value.setAttribute('aria-label', label);
     if (id === 'speed') {
       value.type = 'text';
       value.inputMode = 'decimal';
-      row.append(toggle, 'S', value, 'rpm · ' + label);
+      setting.classList.add('template-speed');
+      setting.append('S', value, 'rpm');
     } else {
       DdcsPrimitives.templateCommands[id].forEach((code, index) => value.add(new Option(code + ' · ' + labels[index], code)));
-      row.append(toggle, value);
+      setting.append(value);
     }
+    row.append(toggle, setting, makeInfo(label, templateHelp[id]));
     controls.append(row);
     function apply() {
       const rpm = id === 'speed' ? DdcsSettings.decimal(value.value) : undefined;
