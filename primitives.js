@@ -402,9 +402,9 @@
     }
     const before = source.slice(0, cursor), after = source.slice(cursor);
     const prefix = before && !before.endsWith('\n') ? '\n' : '';
-    const suffix = after && !after.startsWith('\n') ? '\n' : '';
-    const insertion = prefix + snippet + suffix;
-    return {text: before + insertion + after, caret: cursor + insertion.length};
+    const insertion = prefix + snippet + '\n';
+    const separator = after.startsWith('\n') ? '' : '\n';
+    return {text: before + insertion + separator + after, caret: cursor + insertion.length};
   }
 
   function assemble(snippet, start, end) {

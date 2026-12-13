@@ -494,10 +494,30 @@ function refreshProgramLines() {
   syncProgramScroll();
 }
 
+const commandReference = 'https://github.com/satr/cnc/blob/main/docs/en/g-code-details.md#';
+const referenceGroups = {
+  'linear-motion': ['G0', 'G1', 'G4', 'G61', 'G64', 'G94', 'G95'],
+  arcs: ['G2', 'G3', 'G17', 'G18', 'G19'],
+  coordinates: ['G7', 'G8', 'G10', 'G15', 'G16', 'G20', 'G21', 'G52', 'G53', 'G54', 'G55', 'G56',
+    'G57', 'G58', 'G59', 'G68', 'G69', 'G90', 'G91', 'G92'],
+  spindle: ['S', 'G96', 'G97', 'M3', 'M4', 'M5', 'M19'],
+  'tools-and-auxiliaries': ['T', 'G40', 'G41', 'G42', 'G43', 'G49', 'M6', 'M7', 'M8', 'M9', 'M10', 'M11'],
+  'cycles-and-reference-moves': ['G28', 'G30', 'G31', 'G32', 'G33', 'G73', 'G74', 'G76', 'G80', 'G81',
+    'G82', 'G83', 'G84', 'G98', 'G99', 'G128', 'M29', 'M105', 'M106', 'M107', 'M108'],
+  'program-flow': ['M0', 'M1', 'M2', 'M30', 'M47', 'M98', 'M99']
+};
+const referenceTopics = new Map(Object.entries(referenceGroups).flatMap(([topic, codes]) => codes.map(code => [code, topic])));
+
+function linkCommandReference(link, topic) {
+  link.href = commandReference + topic;
+  link.target = '_blank';
+  link.rel = 'noopener';
+}
+
 function renderCommandLines(display, source, numbers = false, descriptions = true) {
   const rows = document.createDocumentFragment();
   const ddcsOnly = byId('command-set').value === 'ddcs';
-  for (const {line, description, unsupported} of DdcsModel.programLines(source, ddcsOnly)) {
+  for (const {line, text, description, unsupported} of DdcsModel.programLines(source, ddcsOnly)) {
     const row = document.createElement('div');
     if (numbers) {
       const number = document.createElement('span');
@@ -506,7 +526,12 @@ function renderCommandLines(display, source, numbers = false, descriptions = tru
       row.append(number);
     }
     if (descriptions) {
-      const label = document.createElement('span');
+      const topics = [...text.matchAll(/([A-Z])([+-]?(?:\d+(?:\.\d*)?|\.\d+))/g)]
+        .map(([, address, value]) => referenceTopics.get('ST'.includes(address) ? address : address + Number(value)))
+        .filter(Boolean);
+      const topic = topics[0];
+      const label = document.createElement(topic ? 'a' : 'span');
+      if (topic) linkCommandReference(label, topic);
       label.className = 'line-description';
       label.textContent = description + (unsupported ? ' (not supported)' : '');
       label.title = label.textContent;
@@ -916,7 +941,7 @@ const viewportResize = new ResizeObserver(entries => {
 });
 for (const panel of panels) viewportResize.observe(panel.canvas);
 window.addEventListener('pagehide', persist);
-function makeInfo(label, text) {
+function makeInfo(label, text, topic) {
   const detail = document.createElement('details');
   const button = document.createElement('summary');
   const explanation = document.createElement('span');
@@ -924,11 +949,17 @@ function makeInfo(label, text) {
   button.textContent = 'ⓘ';
   button.setAttribute('aria-label', label ? 'About ' + label : 'Show explanation');
   explanation.textContent = text;
+  if (topic) {
+    const link = document.createElement('a');
+    link.textContent = 'G-code reference';
+    linkCommandReference(link, topic);
+    explanation.append(' ', link);
+  }
   detail.append(button, explanation);
   return detail;
 }
 for (const anchor of document.querySelectorAll('[data-help]')) {
-  anchor.replaceWith(makeInfo(anchor.dataset.helpLabel, anchor.dataset.help));
+  anchor.replaceWith(makeInfo(anchor.dataset.helpLabel, anchor.dataset.help, anchor.dataset.helpReference));
 }
 const ncFileTypes = extensions => [{description: 'NC programs', accept: {'text/plain': extensions}}];
 const ncExtensions = [...byId('save-extension').options].map(option => option.value);
@@ -1657,7 +1688,8 @@ function renderTemplateEditor(template, saved, type, key) {
       DdcsPrimitives.templateCommands[id].forEach((code, index) => value.add(new Option(code + ' · ' + labels[index], code)));
       setting.append(value);
     }
-    row.append(toggle, setting, makeInfo(label, templateHelp[id]));
+    const topic = referenceTopics.get(id === 'speed' ? 'S' : fallback);
+    row.append(toggle, setting, makeInfo(label, templateHelp[id], topic));
     controls.append(row);
     function apply() {
       const rpm = id === 'speed' ? DdcsSettings.decimal(value.value) : undefined;
@@ -1727,7 +1759,7 @@ function renderPrimitive() {
     control.dataset.primitive = id;
     if (options) for (const option of options) control.add(new Option(option, option));
     if (control.type !== 'checkbox') control.value = saved[id] ?? value;
-    field.append(wrapper, makeInfo(label, primitiveHelp[id] || ''));
+    field.append(wrapper, makeInfo(label, primitiveHelp[id] || '', id === 'arcOutput' ? 'arcs' : undefined));
     controls.set(id, field);
   }
   for (const {title, ids} of primitiveGroups) {
@@ -1796,7 +1828,7 @@ byId('primitive-insert').addEventListener('click', () => {
   try {
     const {type, text, asProgram} = generatedPrimitive();
     if (asProgram) {
-      replaceEditor(text, text.length);
+      replaceEditor(text + '\n\n', text.length + 1);
       run(undefined, 0);
     } else {
       const insertion = DdcsPrimitives.insert(program.value, text, program.selectionStart, type);
