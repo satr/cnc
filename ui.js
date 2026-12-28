@@ -2312,14 +2312,14 @@ function drawConfiguration() {
   const corners = [...faces.flatMap(face => face.points), ...arrows.flatMap(arrow => arrow.points), ...(fixed ?? [])];
   const left = Math.min(...corners.map(([x]) => x)), right = Math.max(...corners.map(([x]) => x));
   const top = Math.min(...corners.map(([, y]) => y)), bottom = Math.max(...corners.map(([, y]) => y));
-  const scale = Math.min(300 / (right - left), 192 / (bottom - top));
+  const scale = Math.min(324 / (right - left), 202 / (bottom - top));
   const screen = ([x, y]) => [180 + (x - (left + right) / 2) * scale, 119 + (y - (top + bottom) / 2) * scale];
   layoutPreview.replaceChildren();
   layoutPreview.setAttribute('viewBox', '0 0 360 238');
   layoutPreview.setAttribute('aria-label', CncLayouts.presets[type].label + ' reference arrangement');
   for (const face of faces) {
     const points = face.points.map(point => screen(point).join(',')).join(' ');
-    svgNode(layoutPreview, 'polygon', {points, class: face.kind, style: '--face-shade:' + face.shade + '%'});
+    svgNode(layoutPreview, 'polygon', {points, class: face.kind + (face.curved ? ' curved' : ''), style: '--face-shade:' + face.shade + '%'});
   }
   for (const {axis, points} of arrows) {
     const [[x1, y1], [x2, y2]] = points.map(screen);

@@ -214,44 +214,105 @@ const CncLayouts = (() => {
     ];
   }
 
+  // Illustrative proportions, independent of the simulator's machine dimensions.
+  // Build from back to front so overlapping assemblies hide the parts behind them.
   function configurationDrawing(id, settings) {
-    const preset = presets[id];
-    const azimuth = id === 'horizontalMill' ? 135 : 145;
-    const elevation = id === 'lathe' ? 23 : 26;
+    const fixedHead = id === 'lathe';
+    const horizontal = fixedHead || id === 'horizontalMill';
+    const gang = id === 'columnLathe';
+    const upright = gang && settings.insertDirection === 'up';
+    const azimuth = horizontal ? 117 : 139;
+    const elevation = horizontal ? 21 : 24;
     const projectPoint = point => orbitPoint(point, azimuth, elevation);
-    const dimensionsForDrawing = id === 'columnLathe' ? {height: 85} : undefined;
-    const assemblyParts = assembly(preset.drawing, dimensionsForDrawing);
-    const bed = assemblyParts[0];
-    const table = assemblyParts.find(part => part.kind === 'table');
-    const spindle = assemblyParts.find(part => part.kind === 'spindle');
-    const [tableX, tableY, tableZ] = table.size;
-    const [, tableCenterY, tableCenterZ] = table.center;
-    const spindleCenterY = spindle.center[1];
-    const xReach = tableX * .38;
-    const arrows = [
-      {axis: settings.axes[0], endpoints: [
-        [-xReach, tableCenterY + tableY / 2 + 27, tableCenterZ + tableZ / 2],
-        [xReach, tableCenterY + tableY / 2 + 27, tableCenterZ + tableZ / 2]
-      ]},
-      {axis: settings.axes[1], endpoints: [
-        [bed.size[0] / 2 + 20, bed.size[1] * .10, 4],
-        [bed.size[0] / 2 + 20, bed.size[1] * .45, 4]
-      ]}
-    ];
-    if (id !== 'lathe') {
-      arrows.push({axis: settings.axes[2], endpoints: [
-        [-54, spindleCenterY, spindle.center[2] - 33],
-        [-54, spindleCenterY, spindle.center[2] + 39]
-      ]});
+    const parts = [];
+    function part(kind, center, size, axis) {
+      parts.push({kind, center, size, axis, layer: parts.length});
     }
-    const fixed = id === 'lathe' ? [
-      [-20, spindleCenterY, spindle.center[2] + 32],
-      [-36, spindleCenterY - 25, spindle.center[2] + 62]
-    ].map(projectPoint) : null;
+    function round(kind, y, z, diameter, length) {
+      part(kind, [0, y, z], horizontal ? [diameter, length, diameter] : [diameter, diameter, length],
+        horizontal ? 1 : 2);
+    }
+
+    const bedLength = horizontal ? 284 : 210;
+    const rear = -bedLength / 2;
+    const tableY = fixedHead ? 49 : horizontal ? 59 : gang && !upright ? 36 : 0;
+    const tableWidth = horizontal ? 144 : 198;
+    for (const y of [rear + 22, -rear - 22]) part('structure', [0, y, 4], [100, 34, 8]);
+    part('structure', [0, 0, 18], [88, bedLength, 20]);
+    for (const x of [-27, 27]) part('post', [x, 0, 31], [14, bedLength, 6]);
+
+    if (fixedHead) {
+      part('structure', [0, -104, 64], [78, 76, 60]);
+      round('spindle', -105, 99, 72, 74);
+      round('post', -63, 99, 46, 10);
+      round('chuck', -46, 99, 68, 24);
+      round('stock', 14, 99, 30, 96);
+      for (const angle of [0, 120, 240]) {
+        const a = angle * Math.PI / 180;
+        part('post', [22 * Math.sin(a), -30, 99 + 22 * Math.cos(a)], [12, 8, 14]);
+      }
+    } else {
+      const column = rear + 24;
+      const top = horizontal ? 160 : 216;
+      part('structure', [0, column, (34 + top) / 2], [62, 48, top - 34]);
+      for (const x of [-20, 20]) part('post', [x, column + 27, (56 + top) / 2], [9, 6, top - 56]);
+      const head = horizontal ? 94 : 173;
+      part('spindle', [0, column + 36, head], [68, 12, 68]);
+      if (horizontal) {
+        round('spindle', -41, head, 62, 70);
+        round('post', -2, head, 44, 8);
+        round('holder', 10, head, 26, 16);
+        round('tool', 27, head, 12, 18);
+      } else {
+        part('spindle', [0, -22, head], [54, 44, 50]);
+        round('spindle', 0, head, 62, 68);
+        round('post', 0, 211, 50, 8);
+        round('post', 0, 134, 44, 10);
+        if (gang) {
+          round('stock', 0, 97, 26, 28);
+          round('chuck', 0, 120, 58, 18);
+        } else {
+          round('tool', 0, 100, 12, 18);
+          round('holder', 0, 119, 26, 20);
+        }
+      }
+    }
+
+    part('structure', [0, tableY, 40], [98, 68, 12]);
+    part('table', [0, tableY, 53], [tableWidth, 58, 14]);
+    for (const offset of [-18, 0, 18]) part('post', [0, tableY + offset, 60], [tableWidth, 3, 1]);
+    if (fixedHead) {
+      part('post', [52, tableY, 76], [34, 32, 32]);
+      part('tool', [40, tableY, 99], [46, 10, 14]);
+      part('structure', [52, tableY, 110], [28, 26, 8]);
+      part('post', [52, tableY, 117], [10, 10, 6], 2);
+    } else if (gang) {
+      for (const x of [-52, 0, 52]) {
+        part('post', [x, tableY, 68], [28, 26, 16]);
+        if (upright) part('tool', [x, tableY, 78], [9, 9, 4]);
+        else part('tool', [x, tableY - 5, 81], [9, 30, 10]);
+      }
+    } else {
+      const height = horizontal ? 46 : 18;
+      part('stock', [0, tableY, 60 + height / 2], [54, 36, height]);
+      for (const x of [-34, 34]) part('structure', [x, tableY, 67], [14, 40, 14]);
+    }
+
+    const arrow = (index, start, end) => ({axis: settings.axes[index], points: [start, end].map(projectPoint)});
+    const reach = tableWidth * .4;
+    const arrows = [
+      arrow(0, [-reach, tableY + 64, 62], [reach, tableY + 64, 62]),
+      arrow(1, [76, -40, 0], [76, 54, 0])
+    ];
+    if (!fixedHead) {
+      const y = horizontal ? -47 : 34;
+      const z = horizontal ? 156 : 173;
+      arrows.push(arrow(2, [-60, y, z - 30], [-60, y, z + 30]));
+    }
     return {
-      faces: orbit(assemblyParts, azimuth, elevation),
-      arrows: arrows.map(({axis, endpoints}) => ({axis, points: endpoints.map(projectPoint)})),
-      fixed
+      faces: orbit(parts, azimuth, elevation),
+      arrows,
+      fixed: fixedHead ? [[0, -93, 140], [0, -75, 168]].map(projectPoint) : null
     };
   }
 
@@ -283,7 +344,7 @@ const CncLayouts = (() => {
         const [bx, by, bz] = b.map((value, i) => value - origin[i]);
         const normal = [ay * bz - az * by, az * bx - ax * bz, ax * by - ay * bx];
         const shade = Math.min(42, 8 + 34 * Math.abs(normal[0]) / Math.hypot(...normal));
-        faces.push({kind, points, order, layer, shade});
+        faces.push({kind, points, order, layer, shade, curved: axis !== undefined && points.length === 4});
       }
     }
     return faces.sort((a, b) => a.layer - b.layer || a.order - b.order);
