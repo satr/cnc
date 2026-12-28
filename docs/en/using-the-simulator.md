@@ -12,7 +12,9 @@ Choose **Simulate**. Use **Open NC** or paste the program into the **G-code edit
 
 Press **Play** or drag the timeline. The traveled path is black in the light theme and white in the dark theme. Red shows what remains. With backlash modeling enabled, these colors apply to the modeled table path, with the programmed path shown in dashed blue for comparison.
 
-Select a view or use **Four views** on a larger screen to see all projections together. Drag **3D orbit** to rotate it. On a phone, use the view tabs to switch among the four views. In **View overlays**, toggle grids, axis arrows, the tool marker and **Motion metrics**.
+Choose a projection from the drop-down above the toolpath. Drag **3D orbit** to rotate it. On a larger screen, use **Four views** to inspect several projections together.
+
+Open **View overlays** below the timeline to toggle grids, axis arrows, paths, the tool cone and **Show status**.
 
 **Current** shows signed axis values and vector magnitudes. **Peaks** shows the largest absolute axis values and vector magnitudes up to the selected time. Acceleration is estimated over a 0.1-second interval of program time.
 

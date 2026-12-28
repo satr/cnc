@@ -265,9 +265,7 @@ const CncLayouts = (() => {
         round('tool', 27, head, 12, 18);
       } else {
         part('spindle', [0, -22, head], [54, 44, 50]);
-        round('spindle', 0, head, 62, 68);
-        round('post', 0, 211, 50, 8);
-        round('post', 0, 134, 44, 10);
+        // Stack coaxial parts from bottom to top to hide their mating faces.
         if (gang) {
           round('stock', 0, 97, 26, 28);
           round('chuck', 0, 120, 58, 18);
@@ -275,6 +273,9 @@ const CncLayouts = (() => {
           round('tool', 0, 100, 12, 18);
           round('holder', 0, 119, 26, 20);
         }
+        round('post', 0, 134, gang ? 58 : 44, 10);
+        round('spindle', 0, head, 62, 68);
+        round('post', 0, 211, 50, 8);
       }
     }
 
@@ -294,8 +295,9 @@ const CncLayouts = (() => {
       }
     } else {
       const height = horizontal ? 46 : 18;
+      part('structure', [-34, tableY, 67], [14, 40, 14]);
       part('stock', [0, tableY, 60 + height / 2], [54, 36, height]);
-      for (const x of [-34, 34]) part('structure', [x, tableY, 67], [14, 40, 14]);
+      part('structure', [34, tableY, 67], [14, 40, 14]);
     }
 
     const arrow = (index, start, end) => ({axis: settings.axes[index], points: [start, end].map(projectPoint)});

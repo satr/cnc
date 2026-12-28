@@ -23,7 +23,6 @@ const axisRows = letters.map((axis, index) => {
   return {start, gap, preload};
 });
 const viewNames = {front:'Front (XZ)', top:'Top (XY)', right:'Right (YZ)', orbit:'3D orbit'};
-const compactViewNames = {front:'Front', top:'Top', right:'Right', orbit:'3D'};
 const viewModes = Object.keys(viewNames);
 const themeButton = byId('theme');
 function readPalette() {
@@ -68,7 +67,7 @@ if (!acceptedDisclaimer) {
 }
 const restored = DdcsSettings.load(storage);
 const compact = window.matchMedia('(max-width: 760px)');
-const drawerIds = ['program-panel', 'setup-panel', 'display-panel', 'configuration-panel'];
+const drawerIds = ['program-panel', 'setup-panel', 'configuration-panel'];
 const machineProfiles = [];
 if (Array.isArray(restored.machineProfiles)) {
   for (const profile of restored.machineProfiles) {
@@ -85,28 +84,9 @@ let showProgress = false;
 let previewRequest = 0;
 let fileHandle;
 const panels = viewModes.map(createPanel);
-const viewTabs = panels.map((panel, index) => {
-  const button = document.createElement('button');
-  button.type = 'button';
-  button.setAttribute('aria-controls', panel.article.id);
-  button.addEventListener('click', () => {
-    activeView = index;
-    updateViewTabs();
-    draw(panel);
-    persist();
-  });
-  byId('view-tabs').append(button);
-  return button;
-});
 
-function updateViewTabs() {
-  panels.forEach((panel, index) => {
-    const active = index === activeView;
-    panel.article.classList.toggle('mobile-active', active);
-    viewTabs[index].textContent = compactViewNames[panel.select.value];
-    viewTabs[index].setAttribute('aria-label', 'View ' + (index + 1) + ': ' + viewNames[panel.select.value]);
-    viewTabs[index].setAttribute('aria-pressed', String(active));
-  });
+function showActiveView() {
+  panels.forEach((panel, index) => panel.article.classList.toggle('active-view', index === activeView));
 }
 
 function persist() {
@@ -148,14 +128,15 @@ function restore() {
     panel.visibleMetricMode = saved[3] === 'peaks' || (saved[3] === 'hidden' && saved[4] === 'peaks') ?
       'peaks' : 'current';
     panel.metricMode.value = saved[3] === 'hidden' ? 'hidden' : panel.visibleMetricMode;
-    panel.canvas.classList.toggle('orbit', panel.select.value === 'orbit');
+    panel.projection = panel.select.value;
+    panel.canvas.classList.toggle('orbit', panel.projection === 'orbit');
   });
   byId('reversal-details').open = restored.details === true;
   for (const id of drawerIds) {
     const saved = restored.compactDrawers === compact.matches ? restored.drawers?.[id] : undefined;
     byId(id).open = typeof saved === 'boolean' ? saved : false;
   }
-  updateViewTabs();
+  showActiveView();
 
 }
 
@@ -211,7 +192,7 @@ function createPanel(view, index) {
   metrics.append(command, description, status);
   panel.append(controls, canvas, metrics);
   byId('views').append(panel);
-  const state = {article:panel, canvas, select, metrics, status, command, description, metricMode, readings, values, note, visibleMetricMode: 'current', yaw: Math.PI / 4, pitch: Math.PI / 6, drag: null};
+  const state = {article:panel, canvas, select, projection:view, metrics, status, command, description, metricMode, readings, values, note, visibleMetricMode: 'current', yaw: Math.PI / 4, pitch: Math.PI / 6, drag: null};
   metricMode.addEventListener('change', () => {
     if (metricMode.value !== 'hidden') state.visibleMetricMode = metricMode.value;
     draw(state);
@@ -224,10 +205,20 @@ function createPanel(view, index) {
     draw(state);
   }
   select.addEventListener('change', () => {
-    canvas.classList.toggle('orbit', select.value === 'orbit');
-    updateViewTabs();
-    rebuild(state);
-    draw(state);
+    // In single view, reuse the existing projection and its camera settings.
+    const target = panels.findIndex(other => other !== state && other.select.value === select.value);
+    if (target >= 0 && (compact.matches || !byId('workspace').classList.contains('multiple'))) {
+      select.value = state.projection;
+      activeView = target;
+      showActiveView();
+      draw(panels[target]);
+      panels[target].select.focus({preventScroll: true});
+    } else {
+      state.projection = select.value;
+      canvas.classList.toggle('orbit', select.value === 'orbit');
+      rebuild(state);
+      draw(state);
+    }
     persist();
   });
   reset.addEventListener('click', () => {
@@ -2041,7 +2032,7 @@ function chooseCutView(type) {
     panels[activeView].select.value = view;
     panels[activeView].select.dispatchEvent(new Event('change'));
   }
-  updateViewTabs();
+  showActiveView();
 }
 
 function loadGeneratedProgram(type, text) {

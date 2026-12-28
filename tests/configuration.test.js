@@ -40,3 +40,17 @@ test('gang tool orientation changes the inserts while keeping the spindle and st
   assert.notDeepEqual(radial.filter(byKind('tool')), up.filter(byKind('tool')));
   for (const kind of ['spindle', 'stock']) assert.deepEqual(radial.filter(byKind(kind)), up.filter(byKind(kind)));
 });
+
+test('vertical assemblies hide mating faces and place stock between the vise jaws', () => {
+  for (const id of ['verticalMill', 'columnLathe']) {
+    const {faces} = configurationDrawing(id, kinematics(id));
+    const layers = kind => [...new Set(faces.filter(face => face.kind === kind).map(face => face.layer))];
+    const nose = layers('post').find(layer => layer > layers(id === 'verticalMill' ? 'holder' : 'chuck')[0]);
+    assert.ok(nose < Math.max(...layers('spindle')));
+    if (id === 'verticalMill') {
+      const [far, near] = layers('structure').slice(-2);
+      const [stock] = layers('stock');
+      assert.ok(far < stock && stock < near);
+    }
+  }
+});
