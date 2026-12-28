@@ -1,5 +1,7 @@
 # Using the simulator
 
+Use **Dark** or **Light** in the header to change the theme. The browser remembers the choice when local storage is available.
+
 ## Open, edit and save
 
 Choose **Simulate**. Use **Open NC** or paste the program into the **G-code editor**. After editing, press **Load into simulator** to rebuild the preview. Switch **Line numbers** and **Operations** on as needed. Drag the divider to resize the editor and annotations.
@@ -8,7 +10,7 @@ Choose **Simulate**. Use **Open NC** or paste the program into the **G-code edit
 
 ## Inspect the path
 
-Press **Play** or drag the timeline. White shows the traveled path and red shows what remains. With backlash modeling enabled, these colors apply to the modeled table path, with the programmed path shown in dashed blue for comparison.
+Press **Play** or drag the timeline. The traveled path is black in the light theme and white in the dark theme. Red shows what remains. With backlash modeling enabled, these colors apply to the modeled table path, with the programmed path shown in dashed blue for comparison.
 
 Select a view or use **Four views** on a larger screen to see all projections together. Drag **3D orbit** to rotate it. On a phone, use the view tabs to switch among the four views. In **View overlays**, toggle grids, axis arrows, the tool marker and **Motion metrics**.
 

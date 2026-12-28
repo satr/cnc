@@ -3,7 +3,7 @@
 ## Generate a program
 
 1. Open **Generate** and choose **Milling** or **Turning**. Enter dimensions in millimeters.
-2. Review the drawing. On a phone, use **Preview & save** to see it and **Edit** to return to the inputs.
+2. Review the drawing. On a phone, **Edit** shows the dimensioned drawing above the inputs. Switch between **Top XY** and **Side XZ** for milling. Open **Preview & save** for simulation and export.
 3. Choose **Simulate path** to load the complete program and start at time zero. Press **Play** to watch the movement. **Save As** in Generate exports the current operation with its templates by default.
 
 ### Milling

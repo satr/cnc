@@ -25,7 +25,18 @@ const axisRows = letters.map((axis, index) => {
 const viewNames = {front:'Front (XZ)', top:'Top (XY)', right:'Right (YZ)', orbit:'3D orbit'};
 const compactViewNames = {front:'Front', top:'Top', right:'Right', orbit:'3D'};
 const viewModes = Object.keys(viewNames);
-const axisColors = ['#fa988b', '#a8d690', '#8bc6ff'];
+const themeButton = byId('theme');
+function readPalette() {
+  const root = document.documentElement;
+  const dark = root.dataset.theme === 'dark';
+  themeButton.textContent = dark ? '☀ Light' : '☾ Dark';
+  themeButton.setAttribute('aria-pressed', String(dark));
+  const style = getComputedStyle(root);
+  return Object.fromEntries(['ink', 'blue', 'green', 'orange', 'purple', 'error'].map(name =>
+    [name, style.getPropertyValue('--' + name).trim()]));
+}
+let palette = readPalette();
+const axisColor = axis => [palette.error, palette.green, palette.blue][axis];
 const toolRotationIds = ['tool-rotation-x', 'tool-rotation-y', 'tool-rotation-z'];
 const fields = ['line-numbers', 'line-descriptions', 'command-set', 'save-extension', 'rapid', 'speed', 'mechanics', 'grid-x', 'grid-y', 'grid-z', 'axis-arrows', 'tool', 'show-status', 'machine-enabled', 'machine-mode',
   'grid-step', 'tool-direction', 'show-programmed-path', 'show-calculated-path', 'show-physics-path', ...toolRotationIds];
@@ -256,15 +267,15 @@ function previewPaths() {
   const paths = [];
   const physicalTrack = result.physics ? result.samples : result.physicsPartial;
   if (physicalTrack?.length > 1 && byId('show-physics-path').checked) {
-    paths.push({name: 'physics', samples: physicalTrack, field: 'table', color: '#ffca79', dash: [],
+    paths.push({name: 'physics', samples: physicalTrack, field: 'table', color: palette.orange, dash: [],
       partial: !result.physics});
   }
   if (result.calculated && byId('show-calculated-path').checked) {
-    paths.push({name: 'calculated', samples: result.calculated, field: 'table', color: '#cbb5f7', dash: [8, 3]});
+    paths.push({name: 'calculated', samples: result.calculated, field: 'table', color: palette.purple, dash: [8, 3]});
   }
   if (byId('show-programmed-path').checked) {
     paths.push({name: 'programmed', samples: result.calculated || result.samples,
-      field: 'command', color: '#8bc6ff', dash: paths.length ? [3, 5] : []});
+      field: 'command', color: palette.blue, dash: paths.length ? [3, 5] : []});
   }
   return paths;
 }
@@ -325,7 +336,7 @@ function rebuild(panel) {
 function drawArrow(ctx, [start, end], axis) {
   const angle = Math.atan2(end[1] - start[1], end[0] - start[0]);
   if (Math.hypot(end[0] - start[0], end[1] - start[1]) < 4) return;
-  ctx.strokeStyle = ctx.fillStyle = axisColors[axis];
+  ctx.strokeStyle = ctx.fillStyle = axisColor(axis);
   ctx.lineWidth = 1.4;
   ctx.beginPath();
   ctx.moveTo(...start);
@@ -352,7 +363,7 @@ function drawTool(ctx, panel, point) {
   ctx.setLineDash([]);
   ctx.lineWidth = 1.5;
   ctx.fillStyle = 'rgba(190, 216, 236, 0.55)';
-  ctx.strokeStyle = '#d4e5f3';
+  ctx.strokeStyle = palette.ink;
   if (Math.hypot(dx, dy) > 0.01) {
     const edges = rim.slice().sort((a, b) => dx * (a[1] - b[1]) - dy * (a[0] - b[0]));
     ctx.beginPath();
@@ -371,7 +382,7 @@ function drawTool(ctx, panel, point) {
   ctx.closePath();
   ctx.fill();
   ctx.stroke();
-  ctx.fillStyle = '#f3f8fc';
+  ctx.fillStyle = palette.ink;
   ctx.fillRect(tip[0] - 1, tip[1] - 1, 2, 2);
 }
 function drawMetrics(panel, readout) {
@@ -391,13 +402,13 @@ function drawMetrics(panel, readout) {
     ' Acceleration estimated over 0.1 s.';
 }
 function drawPathProgress(ctx, points, index, tip) {
-  ctx.strokeStyle = '#ff7474';
+  ctx.strokeStyle = palette.error;
   ctx.beginPath();
   ctx.moveTo(...tip);
   for (let i = index + 1; i < points.length; i++) ctx.lineTo(...points[i]);
   ctx.stroke();
 
-  ctx.strokeStyle = '#fff';
+  ctx.strokeStyle = palette.ink;
   ctx.beginPath();
   ctx.moveTo(...points[0]);
   for (let i = 1; i <= index; i++) ctx.lineTo(...points[i]);
@@ -432,7 +443,7 @@ function draw(panel) {
   ctx.lineWidth = 0.65;
   ctx.setLineDash([]);
   panel.grids.forEach((plane, axis) => {
-    ctx.strokeStyle = ['#713e42', '#40634c', '#394f67'][axis];
+    ctx.strokeStyle = axisColor(axis) + '55';
     ctx.stroke(plane);
   });
   panel.arrows.forEach((segment, axis) => drawArrow(ctx, segment, axis));
@@ -454,7 +465,7 @@ function draw(panel) {
     ctx.setLineDash(dash);
     if (showProgress && index === progressIndex) {
       drawPathProgress(ctx, panel.pathPoints[index], DdcsView.indexAtTime(samples, currentTime), tip);
-      ctx.fillStyle = '#fff';
+      ctx.fillStyle = palette.ink;
     } else if (!partial) {
       ctx.stroke(panel.paths[index]);
     }
@@ -539,8 +550,12 @@ function renderCommandLines(display, source, numbers = false, descriptions = tru
   display.replaceChildren(rows);
 }
 
-function highlightProgramLine(line) {
-  if (line === activeLine) return;
+byId('program-panel').addEventListener('toggle', event => {
+  if (event.target.open && activeLine) highlightProgramLine(activeLine, true);
+});
+
+function highlightProgramLine(line, reveal = false) {
+  if (!reveal && line === activeLine) return;
   lineDisplay.children[activeLine - 1]?.classList.remove('active');
   activeLine = line;
   const row = lineDisplay.children[line - 1];
@@ -1129,6 +1144,7 @@ function showWorkspace(mode) {
   }
   if (mode === 'simulate') {
     seek(currentTime);
+    if (activeLine) highlightProgramLine(activeLine, true);
     syncProgramScroll();
   } else {
     pause();
@@ -1167,7 +1183,7 @@ function showOperationPreview(preview) {
   byId('primitives-panel').classList.toggle('previewing', preview);
   byId('edit-operation').setAttribute('aria-pressed', String(!preview));
   byId('preview-operation').setAttribute('aria-pressed', String(preview));
-  if (preview) schedulePrimitiveDiagram();
+  positionDrawing();
   window.scrollTo(0, 0);
 }
 byId('edit-operation').addEventListener('click', () => showOperationPreview(false));
@@ -1592,6 +1608,14 @@ function drawPrimitiveView(view, axes, moves, dimensions) {
     view.setAttribute('viewBox', '0 0 360 ' + (labelRow + 14));
   }
 }
+
+function positionDrawing() {
+  const editing = compact.matches && !byId('primitives-panel').classList.contains('previewing');
+  if (editing) primitiveFields.before(diagram);
+  else document.querySelector('.preview-column').prepend(diagram);
+  schedulePrimitiveDiagram();
+}
+compact.addEventListener('change', positionDrawing);
 
 const turningView = byId('turning-view');
 let sideView = false;
@@ -2301,7 +2325,7 @@ function drawConfiguration() {
     const [[x1, y1], [x2, y2]] = points.map(screen);
     const length = Math.hypot(x2 - x1, y2 - y1);
     const dx = (x2 - x1) / length, dy = (y2 - y1) / length;
-    const group = svgNode(layoutPreview, 'g', {class: 'configuration-arrow', style: 'color:' + axisColors[letters.indexOf(axis)]});
+    const group = svgNode(layoutPreview, 'g', {class: 'configuration-arrow', style: 'color:' + axisColor(letters.indexOf(axis))});
     const head = (x, y, direction) => {
       const px = x - dx * 6 * direction, py = y - dy * 6 * direction;
       return 'M ' + (px - dy * 3) + ' ' + (py + dx * 3) + ' L ' + x + ' ' + y +
@@ -2389,7 +2413,17 @@ camSigns.forEach((select, index) => select.addEventListener('change', () => {
   configuration.profiles[configuration.type].signs[index] = Number(select.value);
   applyConfiguration();
 }));
+themeButton.addEventListener('click', () => {
+  const root = document.documentElement;
+  root.dataset.theme = root.dataset.theme === 'dark' ? 'light' : 'dark';
+  try { storage?.setItem('cnc-theme', root.dataset.theme); } catch { /* Session only. */ }
+  palette = readPalette();
+  drawConfiguration();
+  panels.forEach(rebuild);
+  panels.forEach(draw);
+});
 showConfiguration();
+positionDrawing();
 
 restore();
 if (!restored.configuration && configuration.type !== 'verticalMill') byId('tool-direction').value = 'configuration';
