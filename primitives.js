@@ -31,6 +31,12 @@
   const types = {
     start: {label: 'Program start', template: 'G21\nG90\nG54\nS3000\nM3'},
     end: {label: 'Program end', template: 'M5\nM30'},
+    turning: {label: 'Outside turning', fields: [
+      field('stock', 'Stock diameter', '24'), field('finished', 'Final diameter', '20'),
+      field('length', 'Cut length', '30'), field('face', 'Face Z', '0'),
+      field('radialStep', 'Radial step', '0.5'), field('approach', 'Approach Z gap', '2'),
+      field('radialGap', 'Radial clearance', '2'), field('feed', 'Cut feed (mm/min)', '100')
+    ]},
     rectangle: {label: 'Rectangle', fields: [...xy, field('w', 'Width (X)', '30'), field('h', 'Height (Y)', '20'), ...fill, ...cut]},
     circle: {label: 'Circle', fields: [...xy, curve[0], curve[3], arcOutput, ...fill, ...cut]},
     arc: {label: 'Arc', fields: [...xy, ...curve, toolDiameter, contourSide, arcOutput, ...cut]},
@@ -66,6 +72,30 @@
     return canRampContour(type, input) || ((type === 'rectangle' || type === 'circle') && input.mode === 'pocket');
   }
 
+  // The controller reads zero at the cutter center when the edge touches the mark.
+  function touchOffset(type, input) {
+    const {touchX = 'center', touchY = 'center'} = input;
+    if (touchX === 'center' && touchY === 'center') return [0, 0];
+    const tool = types[type].fields?.find(field => field.id === 'tool');
+    if (!tool || !['left', 'center', 'right'].includes(touchX) ||
+        !['below', 'center', 'above'].includes(touchY)) {
+      throw new Error('Choose a valid XY milling reference.');
+    }
+    const diameter = decimal(input.tool ?? tool.value);
+    if (!Number.isFinite(diameter) || diameter < 0.0001 || diameter > 1e6) {
+      throw new Error('Check the tool diameter for edge touch.');
+    }
+    const radius = diameter / 2;
+    return [{left: radius, center: 0, right: -radius}[touchX],
+      {below: radius, center: 0, above: -radius}[touchY]];
+  }
+
+  function shiftCoordinate(id, value, [dx, dy]) {
+    if (id === 'x' || id === 'endX') return value + dx;
+    if (id === 'y' || id === 'endY') return value + dy;
+    return value;
+  }
+
   function generate(type, input) {
     const spec = types[type];
     const comment = '; ' + spec.label;
@@ -73,13 +103,15 @@
       if (!input.template.trim()) throw new Error('Enter commands for the template.');
       return comment + '\n' + input.template.trim();
     }
+    const offset = touchOffset(type, input);
+    const [dx, dy] = offset;
     function number(id, positive = false) {
       const field = spec.fields.find(item => item.id === id);
       const value = decimal(String(input[id] ?? field.value).trim());
       if (!Number.isFinite(value) || Math.abs(value) > 1e6 || (positive && value < 0.0001)) {
         throw new Error('Check ' + field.label + '.');
       }
-      return value;
+      return shiftCoordinate(id, value, offset);
     }
     function contourOffset(width) {
       switch (input.contourSide ?? contourSide.value) {
@@ -88,6 +120,41 @@
         case 'Inside': return -width / 2;
         default: throw new Error('Choose a tool position.');
       }
+    }
+    const lines = [];
+    function limit(count) {
+      if (!Number.isFinite(count) || count > 10000) throw new Error('Too many moves. Increase the step or chord tolerance.');
+    }
+    const fmt = value => Number(value.toFixed(5)).toString();
+    function block(code, words) {
+      limit(lines.length + 1);
+      lines.push(code + ' ' + Object.entries(words).map(([axis, value]) => axis + fmt(value)).join(' '));
+    }
+    if (type === 'turning') {
+      const blank = number('stock', true) / 2;
+      const target = number('finished', true) / 2;
+      const step = number('radialStep', true);
+      const face = number('face');
+      const end = face - number('length', true);
+      const approach = face + number('approach', true);
+      const clearance = blank + number('radialGap', true);
+      const feed = number('feed', true);
+      if (target >= blank || fmt(target) === fmt(blank)) {
+        throw new Error('Final diameter must be smaller than the stock diameter.');
+      }
+      const passes = Math.ceil((blank - target) / step);
+      limit(3 + 4 * passes);
+      lines.push('; Outside turning · X radius, Z toward negative, mm');
+      block('G0', {X: clearance});
+      block('G0', {Z: approach});
+      for (let pass = 1; pass <= passes; pass++) {
+        const radius = Math.max(target, blank - pass * step);
+        block('G1', {X: radius, F: feed});
+        block('G1', {Z: end, F: feed});
+        block('G1', {X: clearance, F: feed});
+        block('G0', {Z: approach});
+      }
+      return lines.join('\n');
     }
     const surface = number('surface'), clearance = number('clearance');
     const depth = number('depth', true), stepDown = number('stepDown', true);
@@ -104,16 +171,9 @@
     }
     const detail = type === 'circle' || type === 'rectangle' ? input.mode || 'perimeter' :
       type === 'holes' ? (input.layout || 'single') + ', ' + (input.holeMethod || 'drill') : '';
-    const lines = [comment + (detail ? ' (' + detail + ')' : '') + (rampContour ? ' · continuous contour ramp' : stayDown ? ' · linked depth passes' : '') + ' · absolute XY, mm'];
-    function limit(count) {
-      if (!Number.isFinite(count) || count > 10000) throw new Error('Too many moves. Increase the step or chord tolerance.');
-    }
     limit(passes);
-    const fmt = value => Number(value.toFixed(5)).toString();
-    function block(code, words) {
-      limit(lines.length + 1);
-      lines.push(code + ' ' + Object.entries(words).map(([axis, value]) => axis + fmt(value)).join(' '));
-    }
+    lines.push(comment + (detail ? ' (' + detail + ')' : '') + (rampContour ? ' · continuous contour ramp' : stayDown ? ' · linked depth passes' : '') + ' · absolute XY, mm');
+    if (dx || dy) lines.push('; Mark intersection at X' + fmt(dx) + ' Y' + fmt(dy) + ' mm');
     function polar(radius, angle) {
       return [x + radius * Math.cos(angle), y + radius * Math.sin(angle)];
     }
@@ -349,8 +409,17 @@
       const angle = rad(number('angle'));
       if (input.arcOutput === 'native XY') {
         arc = sweep > 0 ? 'G3' : 'G2';
+        const start = polar(radius, angle);
+        if (fmt(x - start[0]) === '0' && fmt(y - start[1]) === '0') {
+          throw new Error('Native XY arc center offsets round to zero. Increase the toolpath radius.');
+        }
+        const fullCircle = Math.abs(sweep) === 360;
+        const end = fullCircle ? start : polar(radius, angle + rad(sweep));
+        if (!fullCircle && start.every((value, i) => fmt(value) === fmt(end[i]))) {
+          throw new Error('Native XY arc endpoints round to the same coordinates. Change the sweep or radius, or use segments.');
+        }
         lines.push('G17');
-        paths = [[polar(radius, angle), polar(radius, angle + rad(sweep))]];
+        paths = [[start, end]];
       } else {
         paths = [curved(radius, angle, rad(sweep))];
       }
@@ -465,7 +534,7 @@
     return source.slice(0, start) + command + '\n' + source.slice(start);
   }
 
-  const primitives = {types, generate, insert, canRampContour, canStayDown, assemble, templateCommands, readTemplateCommands, editTemplateCommand};
+  const primitives = {types, touchOffset, shiftCoordinate, generate, insert, canRampContour, canStayDown, assemble, templateCommands, readTemplateCommands, editTemplateCommand};
   if (typeof module !== 'undefined') module.exports = primitives;
   else globalThis.DdcsPrimitives = primitives;
 }());

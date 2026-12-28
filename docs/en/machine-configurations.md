@@ -1,6 +1,6 @@
 # Machine configurations
 
-Open **Machine configuration** above the toolpath views. The small 3D diagram identifies the reference arrangement. The four playback views display the toolpath with positions and motion metrics in controller XYZ.
+In **Simulate**, open **Machine configuration**. The small 3D diagram identifies the reference arrangement. The four playback views display the toolpath with positions and motion metrics in controller XYZ.
 
 | Configuration | Default arrangement | CAM to controller axes |
 | --- | --- | --- |

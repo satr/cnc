@@ -3,16 +3,16 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>CNC Toolpath Simulator</title>
-  <link rel="stylesheet" href="style.css?v=educational-use">
+  <title>CNC Studio · Generate & simulate</title>
+  <link rel="stylesheet" href="style.css?v=studio">
   <script defer src="model.js?v=spindle-description"></script>
   <script defer src="view.js?v=path-comparison"></script>
   <script defer src="settings.js"></script>
-  <script defer src="primitives.js?v=primitive-spacing"></script>
+  <script defer src="primitives.js?v=studio"></script>
   <script defer src="machine.js?v=machine-profiles"></script>
   <script defer src="physics.js?v=long-physics"></script>
   <script defer src="layouts.js?v=machine-diagrams"></script>
-  <script defer src="ui.js?v=g-code-reference"></script>
+  <script defer src="ui.js?v=studio"></script>
 </head>
 <body>
   <dialog id="use-disclaimer" aria-labelledby="use-disclaimer-title" aria-describedby="use-disclaimer-description">
@@ -28,48 +28,295 @@
       <button id="continue-to-simulator" type="submit" disabled>Continue to simulator</button>
     </form>
   </dialog>
-  <main>
-    <h1>CNC Toolpath Simulator</h1>
-    <p>Inspect a local NC program in four synchronized views. Playback uses idealized programmed timing.</p>
+  <main data-mode="generate">
+    <header class="masthead">
+      <h1><svg viewBox="0 0 32 32" aria-hidden="true"><path d="M8 5h16v6l-4 5h-8l-4-5zM16 16v7M5 22v5h22v-5"/></svg>CNC Studio</h1>
+      <nav class="switch" aria-label="Workspace">
+        <button id="generate-mode" type="button" aria-pressed="true">Generate</button>
+        <button id="simulate-mode" type="button" aria-pressed="false">Simulate</button>
+      </nav>
+      <a href="https://github.com/satr/cnc/tree/main/docs">User guide ↗</a>
+    </header>
+    <form id="settings" novalidate>
+      <div id="primitives-panel">
+        <nav class="switch" id="mobile-generator" aria-label="Generator view">
+          <button type="button" id="edit-operation" aria-pressed="true">Edit</button>
+          <button type="button" id="preview-operation" aria-pressed="false">Preview &amp; save</button>
+        </nav>
+        <div class="primitive-form">
+          <div class="section-title">
+            <h2>Create a toolpath</h2>
+            <select id="process" aria-label="Process">
+              <option value="mill">Milling</option>
+              <option value="turn">Turning</option>
+              <option value="templates">Program templates</option>
+            </select>
+          </div>
+          <div id="shapes" aria-label="Milling shape" role="group">
+            <button type="button" data-shape="rectangle"><svg viewBox="0 0 32 26"><rect x="3" y="4" width="26" height="18" rx="1"/></svg>Rectangle</button>
+            <button type="button" data-shape="circle"><svg viewBox="0 0 32 26"><circle cx="16" cy="13" r="10"/></svg>Circle</button>
+            <button type="button" data-shape="arc"><svg viewBox="0 0 32 26"><path d="M5 21A19 19 0 0 1 25 4"/><circle cx="5" cy="21" r="2"/><circle cx="25" cy="4" r="2"/></svg>Arc</button>
+            <button type="button" data-shape="line"><svg viewBox="0 0 32 26"><path d="M6 20L26 6"/><circle cx="5" cy="21" r="2"/><circle cx="27" cy="5" r="2"/></svg>Line</button>
+            <button type="button" data-shape="holes"><svg viewBox="0 0 32 26"><circle cx="8" cy="6" r="3"/><circle cx="24" cy="6" r="3"/><circle cx="8" cy="20" r="3"/><circle cx="24" cy="20" r="3"/></svg>Holes</button>
+          </div>
+          <select id="primitive-type" aria-label="Program template" hidden></select>
+          <p id="turning-note" hidden>Outside turning · X is the radius in mm. The cut runs from the face toward −Z. Assumes a clear approach from outside the stock.</p>
+          <div id="primitive-fields"></div>
+          <details id="touch-panel" class="fold">
+            <summary>XY zero · edge touch <output id="touch-summary">Tool center</output></summary>
+            <p>Where was the cutter center when its edge touched each marked line and the axis read zero?</p>
+            <div class="touch-controls">
+              <div>
+                <label>X · vertical line
+                  <select id="touch-x"><option value="center">On the line</option><option value="left">Left of line (−X)</option><option value="right">Right of line (+X)</option></select>
+                </label>
+                <label>Y · horizontal line
+                  <select id="touch-y"><option value="center">On the line</option><option value="below">Below line (−Y)</option><option value="above">Above line (+Y)</option></select>
+                </label>
+              </div>
+              <svg id="touch-sketch" viewBox="0 0 160 126" role="img" aria-label="Cutter center at zero and the two marked lines"></svg>
+            </div>
+            <p id="touch-info" aria-live="polite"></p>
+          </details>
+          <button id="primitive-default" type="button" hidden>Load default</button>
+        </div>
+        <div class="preview-column">
+          <figure id="primitive-diagram" data-center="Center" data-start="Start" data-end="End" data-floor="Final Z" data-step="Step down" data-diameter="Hole Ø" data-sweep="Sweep" data-overrun-along="Along overrun" data-overrun-across="Across overrun" data-corner="Lower-left corner" data-hole-center="Hole center" data-first-hole="First hole" data-pattern-center="Pattern center" data-corner-hole="Lower-left hole" aria-labelledby="primitive-diagram-title">
+            <figcaption id="primitive-diagram-title">Toolpath preview
+              <span class="switch" id="drawing-switch">
+                <button id="top-view" type="button" aria-pressed="true">Top XY</button>
+                <button id="side-view" type="button" aria-pressed="false">Side XZ</button>
+              </span>
+            </figcaption>
+            <svg id="primitive-plan" viewBox="0 0 360 236" role="img" aria-labelledby="primitive-plan-title" aria-describedby="primitive-plan-directions">
+              <title id="primitive-plan-title">Top view (XY)</title>
+              <desc id="primitive-plan-directions">Positive X points right. Positive Y points up.</desc>
+              <text x="12" y="20" class="diagram-label" aria-hidden="true"></text>
+              <g></g>
+              <text x="348" y="20" text-anchor="end" class="diagram-directions" aria-hidden="true">+X →　+Y ↑</text>
+            </svg>
+            <svg id="primitive-elevation" viewBox="0 0 360 228" role="img" aria-labelledby="primitive-elevation-title" aria-describedby="primitive-elevation-directions">
+              <title id="primitive-elevation-title">Side view (XZ)</title>
+              <desc id="primitive-elevation-directions">Positive X points right. Positive Z points up.</desc>
+              <text x="12" y="20" class="diagram-label" aria-hidden="true"></text>
+              <g></g>
+              <text x="348" y="20" text-anchor="end" class="diagram-directions" aria-hidden="true">+X →　+Z ↑</text>
+            </svg>
+            <svg id="turning-view" hidden viewBox="0 0 360 236" role="img" aria-label="Outside turning path, axial Z and radial X"></svg>
+            <p id="mark-position"></p>
+            <div class="primitive-diagram-key"><span class="legend-command">Cut</span><span class="diagram-rapid">Rapid travel</span><span class="diagram-plunge" id="plunge-key">Plunge</span></div>
+            <p id="primitive-diagram-message" role="status"></p>
+          </figure>
+          <div class="output-panel">
+            <div id="preview-stats"></div>
+            <div class="primary-actions">
+              <button id="primitive-insert" class="primary" type="button">Simulate path</button>
+              <button id="primitive-save-as" type="button">Save As</button>
+            </div>
+            <output id="primitive-message" role="status"></output>
+            <output id="primitive-file-status" aria-live="polite"></output>
+            <details class="fold" id="output-options">
+              <summary>Program options <output id="output-kind">Full program</output></summary>
+              <label><input id="primitive-as-program" type="checkbox" checked> As program</label>
+              <p>Include the start and end templates. Simulate replaces the editor text and supports Undo. Clear this option to insert a snippet at the editor cursor.</p>
+              <label class="file-name">File name <input id="primitive-file-name" type="text" autocomplete="off" spellcheck="false"></label>
+              <div class="file-actions">
+                <button id="primitive-save" type="button">Save</button>
+
+                <span data-help-label="Save primitive" data-help="Save the generated NC text directly to a file. With As program selected, include the start and end templates. Save reuses the last writable file for this primitive. Use Save As to choose another file."></span>
+
+              </div>
+
+            </details>
+          </div>
+        </div>
+      </div>
+      <div id="simulation-options">
+        <details id="program-panel" class="control-card">
+          <summary>G-code editor</summary>
+          <p><a href="https://github.com/satr/cnc/blob/main/docs/en/g-code.md" target="_blank" rel="noopener">G-code quick reference</a></p>
+          <label class="file-name">File name <input id="program-file-name" type="text" placeholder="program" autocomplete="off" spellcheck="false"></label>
+          <div class="file-actions">
+            <button id="open" type="button">Open</button>
+            <button id="save" type="button" disabled>Save</button>
+            <button id="save-as" type="button">Save As</button>
+            <select id="save-extension" aria-label="Save As file extension">
+              <option value=".nc" selected>.nc</option>
+              <option value=".ngc">.ngc</option>
+              <option value=".gcode">.gcode</option>
+              <option value=".tap">.tap</option>
+              <option value=".txt">.txt</option>
+            </select>
+            <span data-help-label="Save As file extension" data-help="Changes the filename extension for Save As. The G-code stays as entered, so use commands supported by your controller."></span>
+            <input id="file" type="file" accept=".nc,.ngc,.gcode,.tap,.txt" hidden aria-label="Open local NC file">
+            <output id="file-status" aria-live="polite"></output>
+          </div>
+          <div class="editor-options">
+            <label><input id="line-numbers" type="checkbox" checked> Line numbers</label>
+            <label><input id="line-descriptions" type="checkbox" checked> Operations</label>
+          </div>
+          <div class="editor-actions" role="group" aria-label="NC editor actions">
+            <button id="editor-undo" type="button" disabled>Undo</button>
+            <button id="editor-redo" type="button" disabled>Redo</button>
+            <button id="editor-copy" type="button">Copy</button>
+            <button id="editor-paste" type="button">Paste</button>
+            <button id="editor-cut" type="button">Cut</button>
+            <button id="editor-clear" type="button">Clear</button>
+            <button id="editor-default" type="button">Default</button>
+          </div>
+          <output id="editor-message" role="status"></output>
+          <div class="program-editor">
+            <textarea id="program" wrap="off" aria-describedby="program-error" aria-label="NC program text" autocapitalize="off" autocomplete="off" required spellcheck="false">G21
+G90
+G54
+S3000
+M3
+G0 Z2
+G1 Z0 F60
+G1 X5 Y2 F60
+G1 X10 Y0 Z1 F60
+G1 X15 Y-2 F60
+G1 X20 Y0 Z2 F60
+M5
+M30</textarea>
+            <div id="editor-splitter" role="separator" aria-label="Editor width" aria-orientation="vertical"
+              aria-controls="program" aria-valuemin="25" aria-valuemax="85" aria-valuenow="55" tabindex="0"></div>
+            <div id="program-lines" aria-label="Program line information"></div>
+          </div>
+          <p id="program-error" role="status" hidden></p>
+          <button class="primary" type="submit">Load into simulator</button>
+        </details>
+        <details id="configuration-panel" class="display-panel">
+          <summary>Machine configuration <span id="configuration-name"></span></summary>
+          <div class="machine-layout-workspace">
+            <div class="configuration-fields">
+              <label>Configuration <select id="configuration-type"></select></label>
+              <label>Program coordinates
+                <select id="configuration-input">
+                  <option value="controller">Posted controller axes</option>
+                  <option value="cam">CAM axes</option>
+                </select>
+              </label>
+              <fieldset>
+                <legend>Linear motion</legend>
+                <div id="configuration-axes"></div>
+              </fieldset>
+              <label>Headstock spindle axis <select id="configuration-spindle"></select></label>
+              <label>Tool mounting <select id="configuration-mount"></select></label>
+              <label id="configuration-insert-label" hidden>Gang tool tip
+                <select id="configuration-insert">
+                  <option value="radial">Toward the column</option><option value="up">Up</option>
+                </select>
+              </label>
+              <div id="configuration-signs"></div>
+              <p id="configuration-map"></p>
+            </div>
+            <figure id="configuration-figure">
+              <svg id="layout-preview" role="img"></svg>
+              <figcaption class="layout-key">
+                <span class="structure">Frame</span><span class="table">Cross slide</span>
+                <span class="spindle">Headstock</span><span class="stock">Workpiece</span><span class="tool">Tool</span>
+              </figcaption>
+            </figure>
+          </div>
+        </details>
+        <details id="setup-panel" class="control-card">
+          <summary>Start position &amp; backlash</summary>
+          <label><input id="mechanics" type="checkbox"> Model mechanical backlash</label>
+          <table>
+            <thead><tr>
+              <th>Axis</th>
+              <th>Start position (mm) <span data-help="The starting X/Y/Z position in G54. Use the preset from the post log. The simulator starts there without adding a positioning move."></span></th>
+              <th>Backlash (mm) <span data-help="The full mechanical gap the drive must take up when it reverses. This value affects only the optional table model."></span></th>
+              <th>Start approach <span data-help="The direction of the last physical move used to reach the start position. It tells the optional model which side of the gap is already engaged."></span></th>
+            </tr></thead>
+            <tbody id="axes"></tbody>
+          </table>
+          <label>Rapid speed (mm/min) <input id="rapid" type="text" inputmode="decimal" value="200" required></label>
+          <span data-help="The assumed speed of G0 moves. It changes estimated playback time, not path geometry. G1 moves use the F value in the program."></span>
+          <button>Apply</button>
+          <button id="export" type="button" disabled>Export CSV</button>
+          <span data-help="Downloads estimated time, NC line number, commanded XYZ and modeled table XYZ (mm) at block ends and backlash contact transitions. Open it in a spreadsheet or compare it with measured coordinates. With the model off, both XYZ sets match."></span>
+          <p><span id="summary" aria-live="polite"></span>
+            <span data-help="Each change from positive to negative motion (or the reverse) is counted once per axis. With backlash modeling enabled, the first move is compared to the selected start approach. Paired error compares commanded and modeled coordinates at the same estimated time."></span>
+          </p>
+          <div class="reversal-heading">
+            <details id="reversal-details"><summary>Where axes reverse</summary><pre id="reversals"></pre></details>
+            <span data-help="Lists the NC line, axis and estimated time of each direction change. These are places to inspect for backlash effects. An axis can reverse while another keeps moving."></span>
+          </div>
+        </details>
+        <details id="machine-panel" class="control-card">
+          <summary>Machine model</summary>
+          <p>Estimate how screw drives, moving mass and axis limits affect program time. The example profile uses illustrative values.</p>
+          <label><input id="machine-enabled" type="checkbox"> Use machine model for playback</label>
+          <label>Simulation
+            <select id="machine-mode">
+              <option value="timing">Drive timing</option>
+              <option value="physics">Physics simulation (experimental)</option>
+            </select>
+          </label>
+          <span data-help="This experimental mode estimates how motor-driven axes follow the command path. It can overshoot and does not predict missed steps. The engine is downloaded on first use. Your NC program and profiles remain in this browser."></span>
+          <div class="machine-profile-actions">
+            <label>Saved profile <select id="machine-profile"></select></label>
+            <button id="machine-new" type="button">New from example</button>
+            <button id="machine-import" type="button">Import JSON</button>
+            <button id="machine-export" type="button">Export JSON</button>
+            <input id="machine-file" type="file" accept=".json,application/json" hidden aria-label="Import machine profile">
+          </div>
+          <label>Machine name <input id="machine-name" type="text" maxlength="80"></label>
+          <div id="machine-axes"></div>
+          <button id="machine-save" type="button">Save profile</button>
+          <button id="machine-apply" type="button">Apply to preview</button>
+          <output id="machine-message" role="status"></output>
+          <p id="machine-estimate" role="status"></p>
+        </details>
+        <details id="display-panel" class="display-panel">
+          <summary>View overlays</summary>
+          <div id="overlays">
+          <label><input id="grid-x" type="checkbox"> X=0</label>
+          <label><input id="grid-y" type="checkbox"> Y=0</label>
+          <label><input id="grid-z" type="checkbox"> Z=0</label>
+          <label><input id="axis-arrows" type="checkbox" checked> Axis arrows</label>
+          <label><input id="show-programmed-path" type="checkbox" checked> Programmed path</label>
+          <label><input id="show-calculated-path" type="checkbox" checked> Calculated motion</label>
+          <label><input id="show-physics-path" type="checkbox" checked> Physics motion</label>
+          <label><input id="show-status" type="checkbox"> Show status</label>
+          <label><input id="tool" type="checkbox"> Tool cone</label>
+          <label>Grid step (mm) <input id="grid-step" type="text" inputmode="decimal" placeholder="Auto"></label>
+          <output id="grid-status" aria-live="polite"></output>
+          <div class="tool-pose">
+            <label>Tool direction
+              <select id="tool-direction">
+                <option value="configuration">From configuration</option><option value="-Z">−Z (down)</option><option value="+Z">+Z (up)</option>
+                <option value="-Y">−Y</option><option value="+Y">+Y</option>
+                <option value="-X">−X</option><option value="+X">+X</option>
+              </select>
+            </label>
+            <label>X° <input id="tool-rotation-x" type="text" inputmode="decimal" value="0"></label>
+            <label>Y° <input id="tool-rotation-y" type="text" inputmode="decimal" value="0"></label>
+            <label>Z° <input id="tool-rotation-z" type="text" inputmode="decimal" value="0"></label>
+            <span data-help="Choose where the cone tip points. Extra rotations apply about the fixed world axes in X, Y, Z order. The tip stays on the path. Spin around a cone's own centerline looks the same."></span>
+            <output id="tool-status" aria-live="polite"></output>
+          </div>
+          </div>
+        </details>
+      </div>
+      <div id="profile-choice">
+        <label>Command set
+          <select id="command-set">
+            <option value="all" selected>Generic controller</option>
+            <option value="ddcs">DDCS V4.1 Fusion 360 post-processor</option>
+          </select>
+        </label>
+      </div>
+    </form>
     <section id="workspace">
       <div class="workspace-toolbar">
         <button id="quick-open" type="button">Open NC</button>
+        <button id="all-views" aria-pressed="false" type="button">Four views</button>
         <p id="status" role="status"></p>
+        <span id="program-label"></span>
       </div>
-      <details id="configuration-panel" class="display-panel">
-        <summary>Machine configuration <span id="configuration-name"></span></summary>
-        <div class="machine-layout-workspace">
-          <div class="configuration-fields">
-            <label>Configuration <select id="configuration-type"></select></label>
-            <label>Program coordinates
-              <select id="configuration-input">
-                <option value="controller">Posted controller axes</option>
-                <option value="cam">CAM axes</option>
-              </select>
-            </label>
-            <fieldset>
-              <legend>Linear motion</legend>
-              <div id="configuration-axes"></div>
-            </fieldset>
-            <label>Headstock spindle axis <select id="configuration-spindle"></select></label>
-            <label>Tool mounting <select id="configuration-mount"></select></label>
-            <label id="configuration-insert-label" hidden>Gang tool tip
-              <select id="configuration-insert">
-                <option value="radial">Toward the column</option><option value="up">Up</option>
-              </select>
-            </label>
-            <div id="configuration-signs"></div>
-            <p id="configuration-map"></p>
-          </div>
-          <figure id="configuration-figure">
-            <svg id="layout-preview" role="img"></svg>
-            <figcaption class="layout-key">
-              <span class="structure">Frame</span><span class="table">Cross slide</span>
-              <span class="spindle">Headstock</span><span class="stock">Workpiece</span><span class="tool">Tool</span>
-            </figcaption>
-          </figure>
-        </div>
-      </details>
       <div class="legend" aria-label="Toolpath legend">
         <div class="legend-item"><span id="command-legend" class="legend-command">Programmed path</span><span data-help="The path commanded by the NC program. Compare it with calculated and physics-based motion on the same timeline."></span></div>
         <div id="model-legend" class="legend-item" hidden><span class="legend-calculated">Calculated motion</span><span data-help="The analytical drive and backlash result before applying the physics engine."></span></div>
@@ -83,204 +330,13 @@
       <div id="views" class="view-grid"></div>
       <div class="playback">
         <button id="play" type="button" disabled>Play</button>
-        <button id="restart" type="button" disabled>Jump to start</button>
-        <button id="finish" type="button" disabled>Jump to end</button>
+        <button id="restart" type="button" disabled>Start</button>
+        <button id="finish" type="button" disabled>End</button>
         <label>Speed <select id="speed"><option value="0.25">0.25×</option><option value="0.5">0.5×</option><option value="1" selected>1× real time</option><option value="2">2×</option><option value="5">5×</option><option value="10">10×</option></select></label>
         <output id="clock">0.00 / 0.00 s</output>
       </div>
       <input id="timeline" type="range" min="0" max="0" value="0" step="any" disabled aria-label="Program time">
-      <details id="display-panel" class="display-panel" open>
-        <summary>View overlays</summary>
-        <div id="overlays">
-        <label><input id="grid-x" type="checkbox"> X=0</label>
-        <label><input id="grid-y" type="checkbox"> Y=0</label>
-        <label><input id="grid-z" type="checkbox"> Z=0</label>
-        <label><input id="axis-arrows" type="checkbox" checked> Axis arrows</label>
-        <label><input id="show-programmed-path" type="checkbox" checked> Programmed path</label>
-        <label><input id="show-calculated-path" type="checkbox" checked> Calculated motion</label>
-        <label><input id="show-physics-path" type="checkbox" checked> Physics motion</label>
-        <label><input id="show-status" type="checkbox" checked> Show status</label>
-        <label><input id="tool" type="checkbox"> Tool cone</label>
-        <label>Grid step (mm) <input id="grid-step" type="text" inputmode="decimal" placeholder="Auto"></label>
-        <output id="grid-status" aria-live="polite"></output>
-        <div class="tool-pose">
-          <label>Tool direction
-            <select id="tool-direction">
-              <option value="configuration">From configuration</option><option value="-Z">−Z (down)</option><option value="+Z">+Z (up)</option>
-              <option value="-Y">−Y</option><option value="+Y">+Y</option>
-              <option value="-X">−X</option><option value="+X">+X</option>
-            </select>
-          </label>
-          <label>X° <input id="tool-rotation-x" type="text" inputmode="decimal" value="0"></label>
-          <label>Y° <input id="tool-rotation-y" type="text" inputmode="decimal" value="0"></label>
-          <label>Z° <input id="tool-rotation-z" type="text" inputmode="decimal" value="0"></label>
-          <span data-help="Choose where the cone tip points. Extra rotations apply about the fixed world axes in X, Y, Z order. The tip stays on the path. Spin around a cone's own centerline looks the same."></span>
-          <output id="tool-status" aria-live="polite"></output>
-        </div>
-        </div>
-      </details>
-      <p><span id="summary" aria-live="polite"></span>
-        <span data-help="Each change from positive to negative motion (or the reverse) is counted once per axis. With backlash modeling enabled, the first move is compared to the selected start approach. Paired error compares commanded and modeled coordinates at the same estimated time."></span>
-      </p>
-      <div class="reversal-heading">
-        <details id="reversal-details"><summary>Where axes reverse</summary><pre id="reversals"></pre></details>
-        <span data-help="Lists the NC line, axis and estimated time of each direction change. These are places to inspect for backlash effects. An axis can reverse while another keeps moving."></span>
-      </div>
     </section>
-    <form id="settings" novalidate>
-      <details id="program-panel" class="control-card" open>
-        <summary>NC program</summary>
-        <p><a href="https://github.com/satr/cnc/blob/main/docs/en/g-code.md" target="_blank" rel="noopener">G-code quick reference</a></p>
-        <label class="file-name">File name <input id="program-file-name" type="text" placeholder="program" autocomplete="off" spellcheck="false"></label>
-        <div class="file-actions">
-          <button id="open" type="button">Open</button>
-          <button id="save" type="button" disabled>Save</button>
-          <button id="save-as" type="button">Save As</button>
-          <select id="save-extension" aria-label="Save As file extension">
-            <option value=".nc" selected>.nc</option>
-            <option value=".ngc">.ngc</option>
-            <option value=".gcode">.gcode</option>
-            <option value=".tap">.tap</option>
-            <option value=".txt">.txt</option>
-          </select>
-          <span data-help-label="Save As file extension" data-help="Changes the filename extension for Save As. The G-code stays as entered, so use commands supported by your controller."></span>
-          <input id="file" type="file" accept=".nc,.ngc,.gcode,.tap,.txt" hidden aria-label="Open local NC file">
-          <output id="file-status" aria-live="polite"></output>
-        </div>
-        <label>Command set
-          <select id="command-set">
-            <option value="all" selected>Generic controller</option>
-            <option value="ddcs">DDCS V4.1 Fusion 360 post-processor</option>
-          </select>
-        </label>
-        <div class="editor-options">
-          <label><input id="line-numbers" type="checkbox" checked> Line numbers</label>
-          <label><input id="line-descriptions" type="checkbox" checked> Operations</label>
-        </div>
-        <div class="editor-actions" role="group" aria-label="NC editor actions">
-          <button id="editor-undo" type="button" disabled>Undo</button>
-          <button id="editor-redo" type="button" disabled>Redo</button>
-          <button id="editor-copy" type="button">Copy</button>
-          <button id="editor-paste" type="button">Paste</button>
-          <button id="editor-cut" type="button">Cut</button>
-          <button id="editor-clear" type="button">Clear</button>
-          <button id="editor-default" type="button">Default</button>
-        </div>
-        <output id="editor-message" role="status"></output>
-        <div class="program-editor">
-          <textarea id="program" wrap="off" aria-describedby="program-error" aria-label="NC program text" autocapitalize="off" autocomplete="off" required spellcheck="false">G21
-G90
-G54
-S3000
-M3
-G0 Z2
-G1 Z0 F60
-G1 X5 Y2 F60
-G1 X10 Y0 Z1 F60
-G1 X15 Y-2 F60
-G1 X20 Y0 Z2 F60
-M5
-M30</textarea>
-          <div id="editor-splitter" role="separator" aria-label="Editor width" aria-orientation="vertical"
-            aria-controls="program" aria-valuemin="25" aria-valuemax="85" aria-valuenow="55" tabindex="0"></div>
-          <div id="program-lines" aria-label="Program line information"></div>
-        </div>
-        <p id="program-error" role="status" hidden></p>
-        <button type="submit">Load into simulator</button>
-      </details>
-      <div id="planning-panels">
-      <div id="planning-tabs" role="tablist" aria-label="Program planning">
-        <button id="primitives-tab" type="button" role="tab" aria-controls="primitives-panel">NC primitives</button>
-        <button id="setup-tab" type="button" role="tab" aria-controls="setup-panel">Backlash</button>
-        <button id="machine-tab" type="button" role="tab" aria-controls="machine-panel">Machine model</button>
-      </div>
-      <details id="primitives-panel" class="control-card">
-        <summary>NC primitives</summary>
-        <p>Generated paths use absolute XY coordinates in millimeters and your clearance Z. Turn off Retract between passes to link the layers of a circular or rectangular pocket or descend along a perimeter one tool diameter wide.</p>
-        <div class="primitive-workspace"><div class="primitive-form">
-        <label>Primitive <select id="primitive-type"></select></label>
-        <span data-help-label="Primitive" data-help="Choose the shape or program template to insert. Each shape remembers its own settings."></span>
-        <div id="primitive-fields"></div>
-        <p id="retract-rule" hidden>This operation uses clearance moves between passes. To turn them off, choose a circular or rectangular pocket or a perimeter one tool diameter wide.</p>
-        <button id="primitive-default" type="button" hidden>Load default</button>
-        <label class="file-name">File name <input id="primitive-file-name" type="text" autocomplete="off" spellcheck="false"></label>
-        <div class="file-actions">
-          <button id="primitive-save" type="button">Save</button>
-          <button id="primitive-save-as" type="button">Save As</button>
-          <span data-help-label="Save primitive" data-help="Save the generated NC text directly to a file. With As program selected, include the start and end templates. Save reuses the last writable file for this primitive. Use Save As to choose another file."></span>
-          <output id="primitive-file-status" aria-live="polite"></output>
-        </div>
-        <button id="primitive-insert" type="button">Insert into program</button>
-        <label><input id="primitive-as-program" type="checkbox"> As program</label>
-        <span data-help-label="As program" data-help="Insert replaces the editor with a program and loads it into the simulator. For a shape, this includes the start, shape, and end. For a template, this combines the start and end without a shape. Undo can restore the previous text."></span>
-        <output id="primitive-message" role="status"></output>
-        </div>
-        <figure id="primitive-diagram" data-center="Center" data-start="Start" data-end="End" data-floor="Final Z" data-step="Step down" data-diameter="Hole Ø" data-sweep="Sweep" data-overrun-along="Along overrun" data-overrun-across="Across overrun" data-corner="Lower-left corner" data-hole-center="Hole center" data-first-hole="First hole" data-pattern-center="Pattern center" data-corner-hole="Lower-left hole" aria-labelledby="primitive-diagram-title">
-          <figcaption id="primitive-diagram-title">Primitive drawing</figcaption>
-          <div class="primitive-diagram-key"><span class="legend-command">Cut</span><span class="diagram-rapid">Rapid travel</span><span class="diagram-plunge">Plunge</span></div>
-          <svg id="primitive-plan" viewBox="0 0 360 236" role="img" aria-labelledby="primitive-plan-title" aria-describedby="primitive-plan-directions">
-            <title id="primitive-plan-title">Top view (XY)</title>
-            <desc id="primitive-plan-directions">Positive X points right. Positive Y points up.</desc>
-            <text x="12" y="20" class="diagram-label" aria-hidden="true"></text>
-            <g></g>
-            <text x="348" y="20" text-anchor="end" class="diagram-directions" aria-hidden="true">+X →　+Y ↑</text>
-          </svg>
-          <svg id="primitive-elevation" viewBox="0 0 360 228" role="img" aria-labelledby="primitive-elevation-title" aria-describedby="primitive-elevation-directions">
-            <title id="primitive-elevation-title">Side view (XZ)</title>
-            <desc id="primitive-elevation-directions">Positive X points right. Positive Z points up.</desc>
-            <text x="12" y="20" class="diagram-label" aria-hidden="true"></text>
-            <g></g>
-            <text x="348" y="20" text-anchor="end" class="diagram-directions" aria-hidden="true">+X →　+Z ↑</text>
-          </svg>
-          <p id="primitive-diagram-message" role="status"></p>
-        </figure>
-        </div>
-      </details>
-      <details id="setup-panel" class="control-card" open>
-        <summary>Machine setup and backlash</summary>
-        <label><input id="mechanics" type="checkbox"> Model mechanical backlash</label>
-        <table>
-          <thead><tr>
-            <th>Axis</th>
-            <th>Start position (mm) <span data-help="The starting X/Y/Z position in G54. Use the preset from the post log. The simulator starts there without adding a positioning move."></span></th>
-            <th>Backlash (mm) <span data-help="The full mechanical gap the drive must take up when it reverses. This value affects only the optional table model."></span></th>
-            <th>Start approach <span data-help="The direction of the last physical move used to reach the start position. It tells the optional model which side of the gap is already engaged."></span></th>
-          </tr></thead>
-          <tbody id="axes"></tbody>
-        </table>
-        <label>Rapid speed (mm/min) <input id="rapid" type="text" inputmode="decimal" value="200" required></label>
-        <span data-help="The assumed speed of G0 moves. It changes estimated playback time, not path geometry. G1 moves use the F value in the program."></span>
-        <button>Applay</button>
-        <button id="export" type="button" disabled>Export CSV</button>
-        <span data-help="Downloads estimated time, NC line number, commanded XYZ and modeled table XYZ (mm) at block ends and backlash contact transitions. Open it in a spreadsheet or compare it with measured coordinates. With the model off, both XYZ sets match."></span>
-      </details>
-      <details id="machine-panel" class="control-card">
-        <summary>Machine model</summary>
-        <p>Estimate how screw drives, moving mass and axis limits affect program time. The example profile uses illustrative values.</p>
-        <label><input id="machine-enabled" type="checkbox"> Use machine model for playback</label>
-        <label>Simulation
-          <select id="machine-mode">
-            <option value="timing">Drive timing</option>
-            <option value="physics">Physics simulation (experimental)</option>
-          </select>
-        </label>
-        <span data-help="This experimental mode estimates how motor-driven axes follow the command path. It can overshoot and does not predict missed steps. The engine is downloaded on first use. Your NC program and profiles remain in this browser."></span>
-        <div class="machine-profile-actions">
-          <label>Saved profile <select id="machine-profile"></select></label>
-          <button id="machine-new" type="button">New from example</button>
-          <button id="machine-import" type="button">Import JSON</button>
-          <button id="machine-export" type="button">Export JSON</button>
-          <input id="machine-file" type="file" accept=".json,application/json" hidden aria-label="Import machine profile">
-        </div>
-        <label>Machine name <input id="machine-name" type="text" maxlength="80"></label>
-        <div id="machine-axes"></div>
-        <button id="machine-save" type="button">Save profile</button>
-        <button id="machine-apply" type="button">Apply to preview</button>
-        <output id="machine-message" role="status"></output>
-        <p id="machine-estimate" role="status"></p>
-      </details>
-      </div>
-    </form>
     <footer>
       <a href="https://github.com/satr/cnc">GitHub repository</a>
       · <a href="https://satr.github.io/cnc/">Hosted simulator</a> · <a href="https://github.com/satr/cnc#simulator-use-agreement">Use agreement</a>

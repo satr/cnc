@@ -15,7 +15,7 @@ Playback supports a subset of metric, absolute G-code. Review the [supported com
 
 ## Quick start
 
-Open the simulator and press **Play** to run the included example. Use **Open NC** to load your own file, or edit the NC text and select **Load into simulator**. For offline use, download this repository, extract it, and open `index.html`. [Local installation options](docs/en/installation.md)
+Choose **Generate** to create a milling or outside turning operation, then **Simulate path** to inspect it. Choose **Simulate** and press **Play** to run the included example. Use **Open NC** to load your own file, or edit the NC text and select **Load into simulator**. For offline use, download this repository, extract it, and open `index.html`. [Local installation options](docs/en/installation.md)
 
 [Apache-2.0 license](LICENSE)
 

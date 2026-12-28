@@ -27,7 +27,7 @@ const compactViewNames = {front:'Front', top:'Top', right:'Right', orbit:'3D'};
 const viewModes = Object.keys(viewNames);
 const axisColors = ['#fa988b', '#a8d690', '#8bc6ff'];
 const toolRotationIds = ['tool-rotation-x', 'tool-rotation-y', 'tool-rotation-z'];
-const fields = ['line-numbers', 'line-descriptions', 'command-set', 'program-file-name', 'primitive-file-name', 'save-extension', 'rapid', 'speed', 'mechanics', 'grid-x', 'grid-y', 'grid-z', 'axis-arrows', 'tool', 'show-status', 'machine-enabled', 'machine-mode',
+const fields = ['line-numbers', 'line-descriptions', 'command-set', 'save-extension', 'rapid', 'speed', 'mechanics', 'grid-x', 'grid-y', 'grid-z', 'axis-arrows', 'tool', 'show-status', 'machine-enabled', 'machine-mode',
   'grid-step', 'tool-direction', 'show-programmed-path', 'show-calculated-path', 'show-physics-path', ...toolRotationIds];
 let storage;
 try { storage = globalThis.localStorage; } catch { /* Local storage may be disabled. */ }
@@ -67,13 +67,12 @@ if (Array.isArray(restored.machineProfiles)) {
 if (!machineProfiles.length) machineProfiles.push(CncMachine.sampleProfile);
 let machineIndex = Number.isInteger(restored.machineIndex) && machineProfiles[restored.machineIndex] ? restored.machineIndex : 0;
 const primitiveSettings = restored.primitives && typeof restored.primitives === 'object' ? restored.primitives : {};
-const drawerDefaults = !compact.matches;
 let activeView = Number.isInteger(restored.activeView) && viewModes[restored.activeView] ?
   restored.activeView : viewModes.indexOf('top');
 let result, worldLow, worldHigh, grid, toolHeight, toolShape, currentTime = 0, frame = null, lastFrame;
 let showProgress = false;
 let previewRequest = 0;
-let fileHandle, fileName = typeof restored.fileName === 'string' ? restored.fileName : '';
+let fileHandle;
 const panels = viewModes.map(createPanel);
 const viewTabs = panels.map((panel, index) => {
   const button = document.createElement('button');
@@ -105,7 +104,7 @@ function persist() {
     return [id, control.type === 'checkbox' ? control.checked : control.value];
   }));
   DdcsSettings.store(storage, {
-    values, machineProfiles, machineIndex, configuration, planningTab: byId('planning-tabs').dataset.active, primitives: primitiveSettings, primitiveType: byId('primitive-type').value, editorWidth: Number(byId('editor-splitter').getAttribute('aria-valuenow')), fileName, time: currentTime, activeView, details: byId('reversal-details').open,
+    values, machineProfiles, machineIndex, configuration, mode: studio.dataset.mode, primitives: primitiveSettings, primitiveType: byId('primitive-type').value, editorWidth: Number(byId('editor-splitter').getAttribute('aria-valuenow')), time: currentTime, activeView, details: byId('reversal-details').open,
     drawers: Object.fromEntries(drawerIds.map(id => [id, byId(id).open])),
     compactDrawers: compact.matches,
     axes: axisRows.map(({start, gap, preload}) => [start.value, gap.value, preload.value]),
@@ -143,13 +142,10 @@ function restore() {
   byId('reversal-details').open = restored.details === true;
   for (const id of drawerIds) {
     const saved = restored.compactDrawers === compact.matches ? restored.drawers?.[id] : undefined;
-    byId(id).open = typeof saved === 'boolean' ? saved : drawerDefaults;
+    byId(id).open = typeof saved === 'boolean' ? saved : false;
   }
   updateViewTabs();
-  if (fileName) {
-    byId('file-status').textContent = fileName + ' · restored draft';
-    if (!restored.values?.['program-file-name']) byId('program-file-name').value = fileName;
-  }
+
 }
 
 function createPanel(view, index) {
@@ -570,6 +566,8 @@ function refreshEditor() {
   pause();
   refreshProgramLines();
   byId('program-error').hidden = true;
+  if (program.value !== previewedSource) byId('program-label').textContent = 'Editor changed · reload to preview';
+  else byId('program-label').textContent = program.value === program.defaultValue ? 'Example' : '';
   byId('play').disabled = program.value !== previewedSource || !(Number(byId('timeline').max) > 0);
   editorUndo.disabled = undoStack.length === 0;
   editorRedo.disabled = redoStack.length === 0;
@@ -712,7 +710,7 @@ function seek(time) {
   const line = result?.readout(time).line;
   highlightProgramLine(program.value === previewedSource ? line || 0 : 0);
   byId('clock').value = time.toFixed(2) + ' / ' + total.toFixed(2) + ' s' + (line ? ' · line ' + line : '');
-  if (compact.matches) draw(panels[activeView]);
+  if (compact.matches || !byId('workspace').classList.contains('multiple')) draw(panels[activeView]);
   else panels.forEach(draw);
 }
 function pause() {
@@ -771,6 +769,7 @@ function presentPreview(preview, machine, mechanics, plannedTime) {
   toolHeight = Math.max(0.001, ...worldHigh.map((value, i) => value - worldLow[i])) * 0.12;
   updateTool();
   const estimate = result.samples.at(-1).time.toFixed(2);
+  byId('program-label').textContent = program.value === program.defaultValue ? 'Example' : '';
   byId('status').textContent = result.physicsPending ? 'Running experimental physics simulation…' :
     result.physicsError ? 'Calculated motion available · ' + result.physicsError :
     result.physics ? 'Program loaded · Experimental physics simulation' : machine ? 'Program loaded · Machine timing' : 'Program loaded.';
@@ -794,7 +793,25 @@ function displayPreviewAt(time) {
   panels.forEach(rebuild);
   seek(Number.isFinite(time) ? Math.min(total, Math.max(0, time)) : total);
 }
-async function run(event, time) {
+function preparePreview(source) {
+  const mechanics = byId('mechanics').checked;
+  const machine = byId('machine-enabled').checked ? machineProfiles[machineIndex] : null;
+  const gap = axisRows.map(row => mechanics ? DdcsSettings.decimal(row.gap.value) : 0);
+  const preload = axisRows.map(row => Number(row.preload.value));
+  const profile = configuration.profiles[configuration.type];
+  const preview = DdcsModel.simulate(source, {
+    start: axisRows.map(row => DdcsSettings.decimal(row.start.value)),
+    gap,
+    preload,
+    countInitialReversal: mechanics,
+    programAxes: profile.input === 'cam' ? CncLayouts.programAxes(configuration.type, profile) : undefined,
+    motionPlanner: machine ? CncMachine.planner(machine) : undefined,
+    rapid: DdcsSettings.decimal(byId('rapid').value)
+  });
+  return {preview, mechanics, machine, gap, preload};
+}
+
+async function run(event, time, prepared) {
   event?.preventDefault();
   const request = ++previewRequest;
   pause();
@@ -803,23 +820,10 @@ async function run(event, time) {
   refreshProgramLines();
   const programError = byId('program-error');
   programError.hidden = true;
-  const mechanics = byId('mechanics').checked;
-  const machine = byId('machine-enabled').checked ? machineProfiles[machineIndex] : null;
-  const physical = machine && byId('machine-mode').value === 'physics';
-  const gap = axisRows.map(row => mechanics ? DdcsSettings.decimal(row.gap.value) : 0);
-  const preload = axisRows.map(row => Number(row.preload.value));
   byId('machine-estimate').textContent = '';
   try {
-    const preview = DdcsModel.simulate(program.value, {
-      start: axisRows.map(row => DdcsSettings.decimal(row.start.value)),
-      gap,
-      preload,
-      countInitialReversal: mechanics,
-      programAxes: configuration.profiles[configuration.type].input === 'cam' ?
-        CncLayouts.programAxes(configuration.type, configuration.profiles[configuration.type]) : undefined,
-      motionPlanner: machine ? CncMachine.planner(machine) : undefined,
-      rapid: DdcsSettings.decimal(byId('rapid').value)
-    });
+    const {preview, mechanics, machine, gap, preload} = prepared ?? preparePreview(program.value);
+    const physical = machine && byId('machine-mode').value === 'physics';
     const plannedTime = preview.samples.at(-1).time;
     if (machine || mechanics) preview.calculated = preview.samples;
     if (physical) {
@@ -861,6 +865,7 @@ async function run(event, time) {
   } catch (error) {
     if (request !== previewRequest) return;
     result = undefined;
+    byId('program-label').textContent = '';
     byId('status').textContent = error.message;
     programError.textContent = error.message;
     programError.hidden = false;
@@ -871,7 +876,10 @@ async function run(event, time) {
   if (event && result && compact.matches) byId('workspace').scrollIntoView();
   persist();
 }
-byId('settings').addEventListener('submit', run);
+byId('settings').addEventListener('submit', event => {
+  event.preventDefault();
+  if (studio.dataset.mode === 'simulate') run(event);
+});
 byId('play').addEventListener('click', () => {
   if (frame !== null) { pause(); persist(); return; }
   showProgress = true;
@@ -926,7 +934,6 @@ byId('speed').addEventListener('change', persist);
 byId('reversal-details').addEventListener('toggle', persist);
 for (const id of drawerIds) byId(id).addEventListener('toggle', persist);
 compact.addEventListener('change', () => {
-  for (const id of drawerIds) byId(id).open = !compact.matches;
   seek(currentTime);
   persist();
 });
@@ -965,7 +972,6 @@ const ncFileTypes = extensions => [{description: 'NC programs', accept: {'text/p
 const ncExtensions = [...byId('save-extension').options].map(option => option.value);
 function selectFile(handle, name, status) {
   fileHandle = handle;
-  fileName = name;
   byId('program-file-name').value = name;
   byId('save').disabled = !handle;
   byId('file-status').textContent = name + ' · ' + status;
@@ -978,6 +984,8 @@ async function loadFile(file, handle) {
   refreshEditor();
   selectFile(handle, file.name, handle ? 'original available for saving' : 'use Save As for a copy');
   run();
+  showWorkspace('simulate');
+  if (!result) byId('program-panel').open = true;
 }
 async function openFile() {
   try {
@@ -1113,48 +1121,30 @@ byId('machine-export').addEventListener('click', () => {
 });
 showMachineProfile(machineProfiles[machineIndex]);
 
-const planningTabs = byId('planning-tabs');
-const planningButtons = [...planningTabs.querySelectorAll('button')];
-function selectPlanningTab(id, focus = false) {
-  planningTabs.dataset.active = id;
-  for (const button of planningButtons) {
-    const active = button.id === id;
-    const panel = byId(button.getAttribute('aria-controls'));
-    button.setAttribute('aria-selected', String(active));
-    button.tabIndex = active ? 0 : -1;
-    panel.classList.toggle('planning-active', active);
-    if (!compact.matches && active) panel.open = true;
-    if (active && focus) button.focus();
+const studio = document.querySelector('main');
+function showWorkspace(mode) {
+  studio.dataset.mode = mode;
+  for (const name of ['generate', 'simulate']) {
+    byId(name + '-mode').setAttribute('aria-pressed', String(mode === name));
   }
-}
-function updatePlanningLayout() {
-  for (const button of planningButtons) {
-    const panel = byId(button.getAttribute('aria-controls'));
-    if (compact.matches) {
-      panel.removeAttribute('role');
-      panel.removeAttribute('aria-labelledby');
-    } else {
-      panel.setAttribute('role', 'tabpanel');
-      panel.setAttribute('aria-labelledby', button.id);
-    }
+  if (mode === 'simulate') {
+    seek(currentTime);
+    syncProgramScroll();
+  } else {
+    pause();
+    schedulePrimitiveDiagram();
   }
-  selectPlanningTab(planningTabs.dataset.active);
+  window.scrollTo(0, 0);
 }
-for (const [index, button] of planningButtons.entries()) {
-  button.addEventListener('click', () => { selectPlanningTab(button.id); persist(); });
-  button.addEventListener('keydown', event => {
-    const length = planningButtons.length;
-    const targets = {ArrowLeft: (index + length - 1) % length, ArrowRight: (index + 1) % length,
-      Home: 0, End: length - 1};
-    if (!Object.hasOwn(targets, event.key)) return;
-    event.preventDefault();
-    selectPlanningTab(planningButtons[targets[event.key]].id, true);
-    persist();
-  });
+
+for (const mode of ['generate', 'simulate']) {
+  byId(mode + '-mode').addEventListener('click', () => showWorkspace(mode));
 }
-planningTabs.dataset.active = planningButtons.some(button => button.id === restored.planningTab) ?
-  restored.planningTab : 'primitives-tab';
-compact.addEventListener('change', updatePlanningLayout);
+byId('all-views').addEventListener('click', event => {
+  const multiple = byId('workspace').classList.toggle('multiple');
+  event.currentTarget.setAttribute('aria-pressed', String(multiple));
+  seek(currentTime);
+});
 
 const primitiveType = byId('primitive-type');
 const primitiveFields = byId('primitive-fields');
@@ -1173,6 +1163,75 @@ for (const [type, spec] of Object.entries(DdcsPrimitives.types)) {
 primitiveType.value = Object.hasOwn(DdcsPrimitives.types, restored.primitiveType) ?
   restored.primitiveType : 'rectangle';
 
+function showOperationPreview(preview) {
+  byId('primitives-panel').classList.toggle('previewing', preview);
+  byId('edit-operation').setAttribute('aria-pressed', String(!preview));
+  byId('preview-operation').setAttribute('aria-pressed', String(preview));
+  if (preview) schedulePrimitiveDiagram();
+  window.scrollTo(0, 0);
+}
+byId('edit-operation').addEventListener('click', () => showOperationPreview(false));
+byId('preview-operation').addEventListener('click', () => showOperationPreview(true));
+
+const processPicker = byId('process');
+const shapeButtons = [...byId('shapes').querySelectorAll('button')];
+let lastMill = 'rectangle';
+function choosePrimitive(type) {
+  primitiveType.value = type;
+  primitiveType.dispatchEvent(new Event('change', {bubbles: true}));
+}
+for (const button of shapeButtons) {
+  button.addEventListener('click', () => choosePrimitive(button.dataset.shape));
+}
+processPicker.addEventListener('change', () => {
+  choosePrimitive({mill: lastMill, turn: 'turning', templates: 'start'}[processPicker.value]);
+});
+
+const touchReferences = new Map();
+const touchX = byId('touch-x');
+const touchY = byId('touch-y');
+function operationInput() {
+  const input = primitiveInput();
+  const type = primitiveType.value;
+  if (!DdcsPrimitives.canStayDown(type, input)) delete input.retractBetween;
+  return {...input, ...touchReferences.get(type)};
+}
+for (const selector of [touchX, touchY]) {
+  selector.addEventListener('change', () => {
+    touchReferences.set(primitiveType.value, {touchX: touchX.value, touchY: touchY.value});
+    clearPrimitiveMessages();
+    updatePrimitiveFields();
+  });
+}
+
+function updateTouchReference(type, input) {
+  const sketch = byId('touch-sketch');
+  sketch.replaceChildren();
+  const summary = byId('touch-summary');
+  const info = byId('touch-info');
+  try {
+    const [dx, dy] = DdcsPrimitives.touchOffset(type, input);
+    const x = 80 + Math.sign(dx) * 28;
+    const y = 60 - Math.sign(dy) * 28;
+    svgNode(sketch, 'circle', {cx: 80, cy: 60, r: 28, class: 'touch-tool'});
+    svgNode(sketch, 'path', {d: 'M' + x + ' 8 V109 M13 ' + y + ' H145', class: 'touch-lines'});
+    svgNode(sketch, 'circle', {cx: x, cy: y, r: 3.5, class: 'touch-mark'});
+    svgNode(sketch, 'path', {d: 'M74 60h12M80 54v12', class: 'touch-cross'});
+    svgNode(sketch, 'text', {x: 117, y: 121}, '+X →');
+    svgNode(sketch, 'text', {x: 5, y: 18}, '+Y ↑');
+    const signed = value => (value > 0 ? '+' : '') + Number(value.toFixed(5));
+    const shift = 'X ' + signed(dx) + '   Y ' + signed(dy) + ' mm';
+    summary.textContent = dx || dy ? shift : 'Tool center';
+    info.textContent = dx || dy ?
+      'Mark intersection at ' + shift + ' for Ø' + DdcsSettings.decimal(input.tool) +
+      ' mm. Enter dimensions from the intersection. The shift applies once to this shape, for this session.' :
+      'Use the tool center when the work zero already matches the intersection. Edge touch adds a radius shift to this shape.';
+  } catch (error) {
+    summary.textContent = 'Check diameter';
+    info.textContent = error.message;
+  }
+}
+
 function primitiveKey() {
   const type = primitiveType.value;
   return DdcsPrimitives.types[type].template ? type + '-' + byId('command-set').value : type;
@@ -1182,6 +1241,13 @@ function primitiveInput() {
     [control.dataset.primitive, control.type === 'checkbox' ? control.checked : control.value]));
 }
 const primitiveHelp = {
+  stock: 'Diameter of the cylindrical blank in mm.',
+  finished: 'Target outside diameter after the last pass, in mm.',
+  length: 'Distance along negative Z from the front face, in mm.',
+  face: 'Z position of the front face in mm.',
+  radialStep: 'Maximum reduction in radius per pass. The diameter decreases by twice this amount.',
+  approach: 'Axial gap in front of the face for radial approach moves, in mm.',
+  radialGap: 'Gap outside the stock radius for the return move, in mm.',
   template: 'NC lines to put at the file boundary. The start typically sets units, coordinate mode and work offset. The end typically stops the program. Load default restores the built-in lines for this command set.',
   w: 'Distance along X from the lower-left corner to the right edge, in mm. For a hole pattern, this is the X spacing between the corner holes.',
   h: 'Distance along Y from the lower-left corner to the top edge, in mm. For a hole pattern, this is the Y spacing between the corner holes.',
@@ -1233,14 +1299,14 @@ function coordinateHelp(type, layout, axis) {
     holes: {single: 'the hole center', row: 'the first hole', circle: 'the center of the hole circle',
       corners: 'the lower-left corner hole'}[layout]
   }[type] || 'the center of the shape';
-  return 'Absolute ' + axis.toUpperCase() + ' coordinate of ' + anchor + ', in mm from the work origin.';
+  return axis.toUpperCase() + ' coordinate of ' + anchor + ', in mm from the selected XY zero reference.';
 }
 
 const diagram = byId('primitive-diagram');
 const diagramViews = [byId('primitive-plan'), byId('primitive-elevation')];
 const svgNamespace = 'http://www.w3.org/2000/svg';
 for (const view of diagramViews) {
-  view.querySelector('text').textContent = view.querySelector('title').textContent;
+  view.querySelector('text').textContent = 'mm';
 }
 
 function svgNode(group, tag, attributes, content) {
@@ -1254,13 +1320,14 @@ function svgNode(group, tag, attributes, content) {
 const diagramNumber = value => String(Number(value.toFixed(3)));
 
 function primitiveDimensions(type, inputs, fields, moves) {
-  const n = id => DdcsSettings.decimal(inputs[id]);
+  const offset = DdcsPrimitives.touchOffset(type, inputs);
+  const n = id => DdcsPrimitives.shiftCoordinate(id, DdcsSettings.decimal(inputs[id]), offset);
   const label = id => fields.find(field => field.id === id).label;
   const x = n('x'), y = n('y');
   const anchor = [x, y];
   const layout = inputs.layout;
   const isCenter = ['arc', 'circle'].includes(type) || (type === 'holes' && (layout === 'circle' || layout === 'single'));
-  const points = [{at: anchor, text: (isCenter ? diagram.dataset.center : diagram.dataset.start) +
+  const points = [{at: anchor, text: (isCenter ? diagram.dataset.center : type === 'rectangle' ? 'Corner' : diagram.dataset.start) +
     ' ' + diagramNumber(x) + ', ' + diagramNumber(y)}];
   const facing = inputs.mode === 'facing';
   const spans = [];
@@ -1526,6 +1593,78 @@ function drawPrimitiveView(view, axes, moves, dimensions) {
   }
 }
 
+const turningView = byId('turning-view');
+let sideView = false;
+function showDrawing() {
+  const turn = primitiveType.value === 'turning';
+  for (const [index, id] of ['top-view', 'side-view'].entries()) {
+    const active = sideView === Boolean(index);
+    byId(id).setAttribute('aria-pressed', String(active));
+    diagramViews[index].toggleAttribute('hidden', turn || !active);
+  }
+  turningView.toggleAttribute('hidden', !turn);
+}
+for (const id of ['top-view', 'side-view']) {
+  byId(id).addEventListener('click', () => {
+    sideView = id === 'side-view';
+    schedulePrimitiveDiagram();
+  });
+}
+
+function drawTurning(inputs, moves) {
+  const n = id => DdcsSettings.decimal(inputs[id]);
+  const stock = n('stock') / 2;
+  const length = n('length');
+  const scale = Math.min(256 / (length + n('approach')), 146 / (2 * stock + n('radialGap')));
+  const axis = 126 + n('radialGap') * scale / 2;
+  const face = 176 + (length - n('approach')) * scale / 2;
+  const left = face - length * scale;
+  turningView.replaceChildren();
+  svgNode(turningView, 'rect', {class: 'diagram-outline', x: left, y: axis - stock * scale,
+    width: length * scale, height: stock * scale * 2});
+  svgNode(turningView, 'path', {class: 'diagram-level', d: 'M22 ' + axis + ' H338'});
+  const point = ([x, , z]) => [face + (z - n('face')) * scale, axis - x * scale].join(' ');
+  const paths = {rapid: [], cut: []};
+  moves.forEach(({rapid, point: target}, i) => {
+    if (i) paths[rapid ? 'rapid' : 'cut'].push('M' + point(moves[i - 1].point) + 'L' + point(target));
+  });
+  for (const [kind, steps] of Object.entries(paths)) {
+    svgNode(turningView, 'path', {class: 'diagram-' + kind, d: steps.join(' ')});
+  }
+  svgNode(turningView, 'text', {x: 12, y: 20, class: 'diagram-label'}, 'Outside turning · X radius');
+  svgNode(turningView, 'text', {x: 348, y: 20, class: 'diagram-directions', 'text-anchor': 'end'}, '+Z →  +X ↑');
+  svgNode(turningView, 'text', {x: 180, y: 221, class: 'diagram-annotation', 'text-anchor': 'middle'},
+    'Ø' + n('stock') + ' → Ø' + n('finished') + '   ·   Length ' + length + ' mm');
+}
+
+function showCutSummary(type, inputs) {
+  const n = id => DdcsSettings.decimal(inputs[id]);
+  const turn = type === 'turning';
+  const drill = type === 'holes' && inputs.holeMethod === 'drill';
+  const [dx, dy] = DdcsPrimitives.touchOffset(type, inputs);
+  byId('mark-position').textContent = dx || dy ? 'Mark intersection · ' + byId('touch-summary').textContent : '';
+  const layers = turn ? Math.ceil((n('stock') - n('finished')) / (2 * n('radialStep'))) :
+    Math.ceil(n('depth') / n('stepDown'));
+  const items = [
+    [turn ? 'Final radius' : 'Final Z', diagramNumber(turn ? n('finished') / 2 : n('surface') - n('depth')) + ' mm'],
+    [turn ? 'Passes' : 'Depth steps', layers],
+    [drill ? 'Plunge' : 'Feed', n(drill ? 'plunge' : 'feed') + ' mm/min']
+  ];
+  if (byId('primitive-as-program').checked) {
+    const start = primitiveSettings['start-' + byId('command-set').value]?.template ?? DdcsPrimitives.types.start.template;
+    const {speed, spindle} = DdcsPrimitives.readTemplateCommands(start, ['speed', 'spindle']);
+    const rotation = {M3: 'CW', M4: 'CCW'}[spindle];
+    items.push(['Spindle', rotation && speed ? speed.slice(1) + ' rpm ' + rotation : 'See template']);
+  }
+  for (const [title, value] of items) {
+    const item = document.createElement('div');
+    const number = document.createElement('strong');
+    number.textContent = value;
+    item.append(title, number);
+    byId('preview-stats').append(item);
+  }
+}
+
 let diagramFrame;
 function schedulePrimitiveDiagram() {
   if (diagramFrame !== undefined) cancelAnimationFrame(diagramFrame);
@@ -1535,46 +1674,52 @@ function schedulePrimitiveDiagram() {
     const spec = DdcsPrimitives.types[type];
     diagram.hidden = Boolean(spec.template);
     if (diagram.hidden) return;
-    const inputs = primitiveInput();
+    const inputs = operationInput();
     const message = byId('primitive-diagram-message');
+    byId('preview-stats').replaceChildren();
+    byId('mark-position').textContent = '';
     try {
-      if (!DdcsPrimitives.canStayDown(type, inputs)) delete inputs.retractBetween;
       const snippet = DdcsPrimitives.generate(type, inputs);
       const source = DdcsPrimitives.assemble(snippet);
       const sourceLines = source.split('\n');
       const {samples} = DdcsModel.simulate(source, {start: [0, 0, 0], rapid: 200, gap: [0, 0, 0], preload: [1, 1, 1]});
       // Discard the assumed approach from the simulator origin to the first XY point.
-      const firstXY = samples.findIndex(({line}) => /^G0 X/.test(sourceLines[line - 1] || ''));
+      const firstXY = type === 'turning' ? 1 : samples.findIndex(({line}) => /^G0 X/.test(sourceLines[line - 1] || ''));
       const moves = samples.slice(Math.max(firstXY, 0)).map(({command, line}) =>
         ({point: command, rapid: /^G0 /.test(sourceLines[line - 1] || ''),
           positioning: /^G0 X/.test(sourceLines[line - 1] || ''),
           plunge: /^G1 Z/.test(sourceLines[line - 1] || '')}));
-      const dimensions = primitiveDimensions(type, inputs, spec.fields, moves);
-      drawPrimitiveView(diagramViews[0], [0, 1], moves, dimensions);
-      drawPrimitiveView(diagramViews[1], [0, 2], moves, dimensions);
+      showDrawing();
+      if (type === 'turning') {
+        drawTurning(inputs, moves);
+      } else {
+        const dimensions = primitiveDimensions(type, inputs, spec.fields, moves);
+        const index = sideView ? 1 : 0;
+        drawPrimitiveView(diagramViews[index], [0, index + 1], moves, dimensions);
+      }
+      showCutSummary(type, inputs);
       message.textContent = '';
-      for (const view of diagramViews) view.removeAttribute('hidden');
     } catch (error) {
-      for (const view of diagramViews) view.setAttribute('hidden', '');
+      for (const view of [...diagramViews, turningView]) view.setAttribute('hidden', '');
       message.textContent = error.message;
     }
   });
 }
 
 function updatePrimitiveFields() {
+  if (DdcsPrimitives.types[primitiveType.value].template) return;
   const values = primitiveInput();
-  const stayDown = values.retractBetween === false && DdcsPrimitives.canStayDown(primitiveType.value, values);
+  const type = primitiveType.value;
+  const canLink = DdcsPrimitives.canStayDown(type, values);
+  const stayDown = values.retractBetween === false && canLink;
   for (const control of primitiveFields.querySelectorAll('[data-primitive]')) {
     const id = control.dataset.primitive;
-    const type = primitiveType.value;
     const layoutFields = {count: ['row', 'circle'], endX: ['row'], endY: ['row'],
       radius: ['circle'], angle: ['circle'], w: ['corners'], h: ['corners']};
     const eligible = DdcsPrimitives.canRampContour(type, values);
     if (id === 'retractBetween') {
-      const canStayDown = DdcsPrimitives.canStayDown(type, values);
-      byId('retract-rule').hidden = canStayDown;
-      control.disabled = !canStayDown;
-      if (!canStayDown) control.checked = true;
+      control.disabled = !canLink;
+      if (!canLink) control.checked = true;
     }
     const field = control.closest('.primitive-field');
     if (id === 'x' || id === 'y') {
@@ -1591,23 +1736,24 @@ function updatePrimitiveFields() {
       (type === 'circle' || type === 'rectangle');
     const showRotation = parallel ? values.facingMethod !== 'Zigzag' :
       contour && values.contourMethod !== 'Original';
-    field.hidden = (id === 'contourSide' && type !== 'arc' && values.mode !== 'perimeter') ||
+    field.hidden = (id === 'retractBetween' && !canLink) || (id === 'contourSide' && type !== 'arc' && values.mode !== 'perimeter') ||
       (id === 'facingRotation' && !showRotation) ||
       (id === 'facingMethod' && !parallel) || (id === 'contourMethod' && !contour) ||
-      (type === 'line' && !wideLine && ['tool', 'stepOver', 'width'].includes(id)) || (facingOnly && values.mode !== 'facing') || (id === 'tolerance' && values.mode === 'facing') || (drilling && ['tool', 'holeDiameter', 'tolerance', 'feed'].includes(id)) || (id === 'stepOver' && eligible) || (id === 'width' && values.mode !== 'perimeter' && !wideLine) ||
+      (type === 'line' && !wideLine && ['stepOver', 'width'].includes(id)) || (facingOnly && values.mode !== 'facing') || (id === 'tolerance' && values.mode === 'facing') || (drilling && ['holeDiameter', 'tolerance', 'feed'].includes(id)) || (id === 'stepOver' && eligible) || (id === 'width' && values.mode !== 'perimeter' && !wideLine) ||
       (type === 'holes' && Object.hasOwn(layoutFields, id) && !layoutFields[id].includes(values.layout)) ||
       (type === 'circle' && id === 'arcOutput' && (values.mode === 'facing' || stayDown)) ||
       (id === 'tolerance' && values.arcOutput === 'native XY' &&
         (type === 'arc' || (type === 'circle' && !stayDown)));
   }
+  if (!byId('touch-panel').hidden) updateTouchReference(primitiveType.value, operationInput());
   schedulePrimitiveDiagram();
 }
 const primitiveGroups = [
-  {title: 'Operation', ids: ['mode', 'lineMode', 'holeMethod', 'layout']},
-  {title: 'Geometry', ids: ['x', 'y', 'endX', 'endY', 'w', 'h', 'radius', 'angle', 'sweep', 'count', 'holeDiameter']},
-  {title: 'Depth and clearance', ids: ['surface', 'clearance', 'depth', 'stepDown', 'retractBetween']},
-  {title: 'Tool and feeds', ids: ['tool', 'feed', 'plunge']},
-  {title: 'Toolpath', ids: ['contourSide', 'width', 'stepOver', 'facingAngle', 'facingMethod', 'contourMethod', 'facingRotation', 'overrunAlong', 'overrunAcross', 'arcOutput', 'tolerance']}
+  {title: 'Shape', ids: ['mode', 'lineMode', 'holeMethod', 'layout', 'contourSide']},
+  {title: 'Dimensions · mm', ids: ['x', 'y', 'endX', 'endY', 'w', 'h', 'radius', 'angle', 'sweep', 'count', 'holeDiameter', 'stock', 'finished', 'length', 'face']},
+  {title: 'Cut · mm', ids: ['tool', 'depth', 'stepDown', 'radialStep', 'approach', 'radialGap']},
+  {title: 'Feeds and heights', fold: true, ids: ['feed', 'plunge', 'surface', 'clearance']},
+  {title: 'Toolpath options', fold: true, ids: ['width', 'stepOver', 'retractBetween', 'facingAngle', 'facingMethod', 'contourMethod', 'facingRotation', 'overrunAlong', 'overrunAcross', 'arcOutput', 'tolerance']}
 ];
 
 const templateOptions = {
@@ -1729,7 +1875,25 @@ function renderPrimitive() {
   const {template, fields} = DdcsPrimitives.types[primitiveType.value];
   const saved = primitiveSettings[primitiveKey()] || {};
   primitiveFields.replaceChildren();
-  byId('retract-rule').hidden = !['rectangle', 'circle'].includes(primitiveType.value);
+  const type = primitiveType.value;
+  const turn = type === 'turning';
+  const milling = !template && !turn;
+  if (milling) lastMill = type;
+  processPicker.value = template ? 'templates' : turn ? 'turn' : 'mill';
+  primitiveType.hidden = !template;
+  for (const option of primitiveType.options) option.hidden = !DdcsPrimitives.types[option.value].template;
+  byId('turning-note').hidden = !turn;
+  byId('plunge-key').hidden = turn;
+  byId('preview-operation').textContent = template ? 'Program options' : 'Preview & save';
+  byId('shapes').hidden = !milling;
+  for (const button of shapeButtons) button.setAttribute('aria-pressed', String(type === button.dataset.shape));
+  byId('touch-panel').hidden = !milling;
+  touchX.value = touchReferences.get(type)?.touchX ?? 'center';
+  touchY.value = touchReferences.get(type)?.touchY ?? 'center';
+  byId('drawing-switch').hidden = !milling;
+  diagram.hidden = Boolean(template);
+  byId('preview-stats').replaceChildren();
+  byId('mark-position').textContent = '';
   byId('primitive-default').hidden = !template;
   clearPrimitiveMessages();
   byId('primitive-file-name').placeholder = primitiveBaseName();
@@ -1752,27 +1916,36 @@ function renderPrimitive() {
     } else {
       const caption = document.createElement('span');
       caption.className = 'primitive-label';
-      caption.textContent = label;
+      caption.textContent = id === 'stepDown' ? 'Max depth per pass' : label;
       wrapper.append(caption, control);
       if (!options) control.inputMode = 'decimal';
     }
     control.dataset.primitive = id;
-    if (options) for (const option of options) control.add(new Option(option, option));
+    if (options) {
+      for (const option of options) {
+        const name = option.charAt(0).toUpperCase() + option.slice(1);
+        control.add(new Option(name, option));
+      }
+    }
     if (control.type !== 'checkbox') control.value = saved[id] ?? value;
-    field.append(wrapper, makeInfo(label, primitiveHelp[id] || '', id === 'arcOutput' ? 'arcs' : undefined));
+    field.append(wrapper);
+    if (primitiveHelp[id] || id === 'x' || id === 'y') {
+      field.append(makeInfo(label, primitiveHelp[id] || '', id === 'arcOutput' ? 'arcs' : undefined));
+    }
     controls.set(id, field);
   }
-  for (const {title, ids} of primitiveGroups) {
+  for (const {title, ids, fold} of primitiveGroups) {
     const members = ids.filter(id => controls.has(id));
     if (!members.length) continue;
-    const group = document.createElement('fieldset');
-    group.className = 'primitive-group';
-    const legend = document.createElement('legend');
-    legend.textContent = title;
+    const group = document.createElement(fold ? 'details' : 'fieldset');
+    group.className = fold ? 'primitive-group fold' : 'primitive-group';
+    const legend = document.createElement(fold ? 'summary' : 'legend');
+    legend.textContent = turn && title === 'Feeds and heights' ? 'Feed rate' : title;
     const grid = document.createElement('div');
     grid.className = 'primitive-group-grid';
     for (const id of members) grid.append(controls.get(id));
     group.append(legend, grid);
+    if (title === 'Shape') group.classList.add('shape-settings');
     primitiveFields.append(group);
   }
   updatePrimitiveFields();
@@ -1798,7 +1971,13 @@ for (const event of ['input', 'change']) {
     if (target.dataset.primitive) rememberPrimitive();
   });
 }
-byId('primitive-as-program').addEventListener('change', clearPrimitiveMessages);
+byId('primitive-as-program').addEventListener('change', event => {
+  clearPrimitiveMessages();
+  const full = event.target.checked;
+  byId('output-kind').textContent = full ? 'Full program' : 'Snippet only';
+  byId('primitive-insert').textContent = full ? 'Simulate path' : 'Insert into editor';
+  schedulePrimitiveDiagram();
+});
 byId('primitive-file-name').addEventListener('input', clearPrimitiveMessages);
 byId('primitive-default').addEventListener('click', () => {
   const source = primitiveFields.querySelector('textarea');
@@ -1812,8 +1991,7 @@ function primitiveBaseName() {
 function generatedPrimitive() {
   const type = primitiveType.value;
   const profile = byId('command-set').value;
-  const input = primitiveInput();
-  if (!DdcsPrimitives.canStayDown(type, input)) delete input.retractBetween;
+  const input = operationInput();
   const asProgram = byId('primitive-as-program').checked;
   const isTemplate = Boolean(DdcsPrimitives.types[type].template);
   const snippet = asProgram && isTemplate ? '' : DdcsPrimitives.generate(type, input);
@@ -1824,19 +2002,38 @@ function generatedPrimitive() {
   return {type, text, asProgram};
 }
 
+function chooseCutView(type) {
+  if (DdcsPrimitives.types[type].template) return;
+  const profile = configuration.profiles[configuration.type];
+  const map = profile.input === 'cam' ? CncLayouts.programAxes(configuration.type, profile).map : [0, 1, 2];
+  const hiddenAxis = map[type === 'turning' ? 1 : 2];
+  const view = ['right', 'front', 'top'][hiddenAxis];
+  const index = panels.findIndex(panel => panel.select.value === view);
+  if (index >= 0) activeView = index;
+  else if (panels[activeView].select.value !== 'orbit') {
+    panels[activeView].select.value = view;
+    panels[activeView].select.dispatchEvent(new Event('change'));
+  }
+  updateViewTabs();
+}
+
 byId('primitive-insert').addEventListener('click', () => {
   try {
     const {type, text, asProgram} = generatedPrimitive();
     if (asProgram) {
-      replaceEditor(text + '\n\n', text.length + 1);
-      run(undefined, 0);
+      const source = text + '\n\n';
+      const prepared = preparePreview(source);
+      chooseCutView(type);
+      replaceEditor(source, text.length + 1);
+      run(undefined, 0, prepared);
     } else {
       const insertion = DdcsPrimitives.insert(program.value, text, program.selectionStart, type);
       replaceEditor(insertion.text, insertion.caret);
+      byId('program-panel').open = true;
+      editorMessage.textContent = 'Inserted ' + DdcsPrimitives.types[type].label.toLowerCase() + '. Load to update the preview.';
     }
-    byId('program-panel').open = true;
-    primitiveMessage.textContent = asProgram ? 'Replaced editor text and loaded the complete program into the simulator. Undo is available.' :
-      'Inserted ' + DdcsPrimitives.types[type].label.toLowerCase() + '.';
+    showWorkspace('simulate');
+    if (compact.matches && !asProgram) byId('program-panel').scrollIntoView();
   } catch (error) {
     primitiveMessage.textContent = error.message;
   }
@@ -2084,7 +2281,7 @@ showConfiguration();
 
 restore();
 if (!restored.configuration && configuration.type !== 'verticalMill') byId('tool-direction').value = 'configuration';
-updatePlanningLayout();
+showWorkspace(restored.mode === 'simulate' ? 'simulate' : 'generate');
 updateEditorWidth(restored.editorWidth ?? Number(restored.values?.['editor-width'] ?? 55));
 updateCommandSet();
 updateMechanics();

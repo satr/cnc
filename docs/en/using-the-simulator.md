@@ -2,7 +2,7 @@
 
 ## Open, edit and save
 
-Use **Open NC** or paste the program into **NC program**. After editing, press **Load into simulator** to rebuild the preview. Switch **Line numbers** and **Operations** on as needed. Drag the divider to resize the editor and annotations.
+Choose **Simulate**. Use **Open NC** or paste the program into the **G-code editor**. After editing, press **Load into simulator** to rebuild the preview. Switch **Line numbers** and **Operations** on as needed. Drag the divider to resize the editor and annotations.
 
 **Save** can update the opened file when the browser provides a writable file handle. **Save As** creates a copy and falls back to a download. Set the **File name** and choose the extension beside **Save As**. The editor text is saved as entered. Save the current NC text before refreshing the page if you want to keep it. The browser stores interface settings and primitive presets locally. The NC text stays in memory.
 
@@ -10,13 +10,13 @@ Use **Open NC** or paste the program into **NC program**. After editing, press *
 
 Press **Play** or drag the timeline. White shows the traveled path and red shows what remains. With backlash modeling enabled, these colors apply to the modeled table path, with the programmed path shown in dashed blue for comparison.
 
-Choose the projection in each view. Drag **3D orbit** to rotate it. On a phone, use the view tabs to switch among the four views. In **View overlays**, toggle grids, axis arrows, the tool marker and status.
+Select a view or use **Four views** on a larger screen to see all projections together. Drag **3D orbit** to rotate it. On a phone, use the view tabs to switch among the four views. In **View overlays**, toggle grids, axis arrows, the tool marker and **Motion metrics**.
 
 **Current** shows signed axis values and vector magnitudes. **Peaks** shows the largest absolute axis values and vector magnitudes up to the selected time. Acceleration is estimated over a 0.1-second interval of program time.
 
 ## Model backlash and export samples
 
-Open **Backlash** and enter the starting position, backlash gap and starting approach for each axis. Set the rapid speed used by the playback estimate and apply the setup. The difference between the programmed path and the modeled path is an estimate based on those inputs.
+Open **Start position & backlash**, enable **Model mechanical backlash** and enter the starting position, backlash gap and starting approach for each axis. Set the rapid speed used by the playback estimate and apply the setup. The difference between the programmed path and the modeled path is an estimate based on those inputs.
 
 Use **Export CSV** for sample times, NC line numbers and programmed and modeled XYZ coordinates. The model uses idealized motion. Playback time and acceleration estimates do not account for the controller's motion planner.
 

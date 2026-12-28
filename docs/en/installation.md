@@ -7,7 +7,7 @@ The simulator is a static website. A modern browser can open the installed copy 
 1. Download the [repository ZIP](https://github.com/satr/cnc/archive/refs/heads/main.zip).
 2. Extract the archive on your computer.
 3. Open `index.html` in your browser.
-4. Press **Play** to try the included example.
+4. Select **Simulate** and press **Play** to try the included example.
 
 ## Install with Git
 
