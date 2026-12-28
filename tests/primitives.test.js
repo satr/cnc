@@ -94,3 +94,22 @@ test('outside turning uses radius targets, a partial last step and clearance bef
   assert.throws(() => generate('turning', {finished: '24'}), /Final diameter/);
   assert.throws(() => generate('turning', {radialStep: '0.0001'}), /Too many/);
 });
+
+test('milling steps retain their order, work zero and separate clearance moves', () => {
+  const {millingSequence} = require('../primitives');
+  const input = {tool: '4', clearance: '6', surface: '1', touchX: 'left', touchY: 'above'};
+  const line = {type: 'line', input: {...input, endX: '8'}};
+  const hole = {type: 'holes', input: {...input, x: '20', y: '3'}};
+  const program = assemble(millingSequence([line, hole]));
+  assert.equal(program.match(/M30/g).length, 1);
+  assert.equal(program.match(/G54/g).length, 1);
+  assert.match(program, /G0 Z6\n\n; Step 2\n; Holes/);
+  assert.deepEqual(simulate(program, settings).samples.at(-1).command, [22, 1, 6]);
+  const reversed = assemble(millingSequence([hole, line]));
+  assert.deepEqual(simulate(reversed, settings).samples.at(-1).command, [10, -2, 6]);
+  for (const change of [{tool: '5'}, {clearance: '7'}, {surface: '2'}, {touchX: 'right'}]) {
+    assert.throws(() => millingSequence([line, {type: 'holes', input: {...input, ...change}}]), /same tool/);
+  }
+  assert.throws(() => millingSequence([line, {type: 'turning', input: {}}]), /Only milling/);
+  assert.throws(() => millingSequence([]), /Add a milling/);
+});

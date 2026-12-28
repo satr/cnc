@@ -1888,6 +1888,9 @@ function renderPrimitive() {
   byId('shapes').hidden = !milling;
   for (const button of shapeButtons) button.setAttribute('aria-pressed', String(type === button.dataset.shape));
   byId('touch-panel').hidden = !milling;
+  byId('sequence').hidden = !milling;
+  if (editingStep?.type !== type) editingStep = undefined;
+  renderSequence();
   touchX.value = touchReferences.get(type)?.touchX ?? 'center';
   touchY.value = touchReferences.get(type)?.touchY ?? 'center';
   byId('drawing-switch').hidden = !milling;
@@ -2017,23 +2020,132 @@ function chooseCutView(type) {
   updateViewTabs();
 }
 
+function loadGeneratedProgram(type, text) {
+  const source = text + '\n\n';
+  const prepared = preparePreview(source);
+  chooseCutView(type);
+  replaceEditor(source, text.length + 1);
+  run(undefined, 0, prepared);
+  showWorkspace('simulate');
+}
+
+const steps = [];
+const sequenceMessage = byId('sequence-message');
+let editingStep;
+
+function sequenceText(entries) {
+  const profile = byId('command-set').value;
+  const text = DdcsPrimitives.assemble(DdcsPrimitives.millingSequence(entries),
+    primitiveSettings['start-' + profile]?.template, primitiveSettings['end-' + profile]?.template);
+  DdcsModel.validateCommands(text, profile === 'ddcs');
+  return text;
+}
+
+function loadStep(step, setupOnly) {
+  const {input, type} = step;
+  const destination = setupOnly ? primitiveType.value : type;
+  const values = setupOnly ? primitiveInput() : {...input};
+  for (const key of ['tool', 'surface', 'clearance']) values[key] = input[key];
+  delete values.touchX;
+  delete values.touchY;
+  touchReferences.set(destination, {touchX: input.touchX ?? 'center', touchY: input.touchY ?? 'center'});
+  primitiveSettings[destination] = values;
+  if (!setupOnly) editingStep = step;
+  choosePrimitive(destination);
+  if (compact.matches) showOperationPreview(false);
+  else byId('process').scrollIntoView({block: 'nearest'});
+}
+
+function renderSequence() {
+  const list = byId('step-list');
+  list.replaceChildren();
+  sequenceMessage.textContent = '';
+  byId('step-count').textContent = steps.length ? steps.length + (steps.length === 1 ? ' step' : ' steps') : 'Add steps';
+  byId('step-setup').hidden = byId('sequence-actions').hidden = !steps.length;
+  const update = byId('step-update');
+  update.hidden = !editingStep;
+  if (editingStep) update.textContent = 'Update step ' + (steps.indexOf(editingStep) + 1);
+  for (const [index, step] of steps.entries()) {
+    const row = document.createElement('li');
+    const {type, input} = step;
+    const name = DdcsPrimitives.types[type].label;
+    const label = [name, input.mode || input.layout, 'X' + input.x + ' Y' + input.y, 'Depth ' + input.depth].filter(Boolean).join(' · ');
+    row.textContent = label;
+    const buttons = document.createElement('div');
+    buttons.className = 'step-actions';
+    function action(text, handler, disabled = false) {
+      const button = document.createElement('button');
+      button.type = 'button';
+      button.textContent = text;
+      button.setAttribute('aria-label', text + ' step ' + (index + 1));
+      button.disabled = disabled;
+      button.addEventListener('click', handler);
+      buttons.append(button);
+    }
+    function move(to) {
+      steps.splice(index, 1);
+      steps.splice(to, 0, step);
+      renderSequence();
+    }
+    action('Edit', () => loadStep(step, false));
+    action('Up', () => move(index - 1), index === 0);
+    action('Down', () => move(index + 1), index === steps.length - 1);
+    action('Remove', () => {
+      if (editingStep === step) editingStep = undefined;
+      steps.splice(index, 1);
+      renderSequence();
+    });
+    row.append(buttons);
+    list.append(row);
+  }
+}
+
+function storeStep(index) {
+  try {
+    const next = steps.slice();
+    next[index] = {type: primitiveType.value, input: operationInput()};
+    sequenceText(next);
+    steps[index] = next[index];
+    editingStep = undefined;
+    renderSequence();
+  } catch (error) {
+    sequenceMessage.textContent = error.message;
+  }
+}
+byId('step-add').addEventListener('click', () => storeStep(steps.length));
+byId('step-update').addEventListener('click', () => storeStep(steps.indexOf(editingStep)));
+byId('step-setup').addEventListener('click', () => loadStep(steps[0], true));
+byId('sequence-run').addEventListener('click', () => {
+  try {
+    loadGeneratedProgram(steps[0].type, sequenceText(steps));
+  } catch (error) {
+    sequenceMessage.textContent = error.message;
+  }
+});
+byId('sequence-save').addEventListener('click', async () => {
+  try {
+    const text = sequenceText(steps);
+    preparePreview(text);
+    await writeNcFile(text + '\n', undefined, saveName('', 'milling-sequence'),
+      message => { sequenceMessage.textContent = message; });
+  } catch (error) {
+    if (error.name !== 'AbortError') sequenceMessage.textContent = error.message;
+  }
+});
+
 byId('primitive-insert').addEventListener('click', () => {
   try {
     const {type, text, asProgram} = generatedPrimitive();
     if (asProgram) {
-      const source = text + '\n\n';
-      const prepared = preparePreview(source);
-      chooseCutView(type);
-      replaceEditor(source, text.length + 1);
-      run(undefined, 0, prepared);
-    } else {
-      const insertion = DdcsPrimitives.insert(program.value, text, program.selectionStart, type);
-      replaceEditor(insertion.text, insertion.caret);
-      byId('program-panel').open = true;
-      editorMessage.textContent = 'Inserted ' + DdcsPrimitives.types[type].label.toLowerCase() + '. Load to update the preview.';
+      loadGeneratedProgram(type, text);
+      return;
     }
+    const insertion = DdcsPrimitives.insert(program.value, text, program.selectionStart, type);
+    replaceEditor(insertion.text, insertion.caret);
+    byId('program-panel').open = true;
+    editorMessage.textContent = 'Inserted ' + DdcsPrimitives.types[type].label.toLowerCase() + '. Load to update the preview.';
     showWorkspace('simulate');
-    if (compact.matches && !asProgram) byId('program-panel').scrollIntoView();
+    if (compact.matches) byId('program-panel').scrollIntoView();
   } catch (error) {
     primitiveMessage.textContent = error.message;
   }

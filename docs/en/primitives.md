@@ -69,3 +69,9 @@ Choose **Program templates** from the process menu to edit the start and end for
 In **Program start** and **Program end**, the command descriptions scroll with the template text. Drag the divider or use its arrow keys to resize the panes. **Common commands**, above the editor, shows the last active occurrence of each setting. Editing an option updates the last occurrence, and clearing its checkbox removes all occurrences of that setting from the template. Comments remain in the text.
 
 [Documentation index](../README.md)
+
+## Combine milling operations
+
+Open **Milling sequence** below the drawing. Choose **Add current shape** for each step. The first step defines the cutter diameter, surface Z, clearance Z and XY reference. **Use first step setup** copies those values to the current form while keeping its geometry. All steps must use the same physical cutter and setup.
+
+Use **Edit**, change the fields and choose **Update step** to replace a saved step. **Up** and **Down** set the order. The drawing shows the current shape. **Simulate all** loads the saved steps together and **Save all as…** exports them with one pair of program templates. Each step retracts to clearance before the next step. The list lives in memory until reload.

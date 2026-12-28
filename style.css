@@ -525,3 +525,9 @@ footer a { color: inherit; }
   #workspace:not(.multiple) article:has(.orbit) header select { display: block; }
   #workspace:not(.multiple) article:not(:has(.orbit)) header button { display: none; }
 }
+.step-actions { display: flex; flex-wrap: wrap; gap: 6px; margin-block: 6px; }
+#step-list { padding-left: 24px; max-height: 240px; overflow: auto; }
+#step-list li { padding: 8px 0; border-top: 1px solid var(--line); overflow-wrap: anywhere; }
+#step-list button { font-size: 13px; padding: 5px 9px; }
+#sequence-message { display: block; color: var(--muted); margin-top: 8px; }
+.preview-column:has(details[open]) { position: static; }

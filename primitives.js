@@ -463,6 +463,30 @@
     return lines.join('\n');
   }
 
+  function millingSequence(operations) {
+    if (!operations.length) throw new Error('Add a milling operation first.');
+    const snippets = [];
+    let setup;
+    let lineCount = 0;
+    for (const [index, {type, input}] of operations.entries()) {
+      if (!['rectangle', 'circle', 'line', 'arc', 'holes'].includes(type)) {
+        throw new Error('Only milling operations can share a sequence.');
+      }
+      const reference = [decimal(input.tool), decimal(input.surface), decimal(input.clearance),
+        ...touchOffset(type, input)];
+      if (!(reference[0] >= 0.0001 && reference[0] <= 1e6)) throw new Error('Check the tool diameter.');
+      setup ??= reference;
+      if (reference.some((value, i) => value !== setup[i])) {
+        throw new Error('Use the same tool diameter, XY zero, surface and clearance for every step.');
+      }
+      const snippet = generate(type, input);
+      lineCount += snippet.split('\n').length + 2;
+      if (lineCount > 10000) throw new Error('Sequence exceeds 10,000 lines. Reduce the number of moves.');
+      snippets.push('; Step ' + (index + 1) + '\n' + snippet);
+    }
+    return snippets.join('\n\n');
+  }
+
   function insert(source, snippet, position, placement) {
     let cursor = placement === 'start' ? 0 : placement === 'end' ? source.length : position;
     if (placement !== 'start' && placement !== 'end' && cursor > 0 &&
@@ -534,7 +558,7 @@
     return source.slice(0, start) + command + '\n' + source.slice(start);
   }
 
-  const primitives = {types, touchOffset, shiftCoordinate, generate, insert, canRampContour, canStayDown, assemble, templateCommands, readTemplateCommands, editTemplateCommand};
+  const primitives = {types, touchOffset, shiftCoordinate, generate, millingSequence, insert, canRampContour, canStayDown, assemble, templateCommands, readTemplateCommands, editTemplateCommand};
   if (typeof module !== 'undefined') module.exports = primitives;
   else globalThis.DdcsPrimitives = primitives;
 }());
