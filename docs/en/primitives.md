@@ -74,7 +74,11 @@ Full programs use their own G20 or G21 absolute G54 setup, G8, fixed speed G97 a
 
 Verify a clear first axial move in front of the work, space for each radial move and room for synchronization before the face. Each additional start increases the approach by one pitch. Flank infeed adds axial clearance. Provide an unobstructed runout groove at the endpoint for radial withdrawal, including room for deceleration. Internal work requires a suitable boring bar and clearance inside the bore.
 
-Preview uses lead times RPM for axial speed. It displays the programmed axes without spindle rotation, index waits, acceleration or drive physics. Distinct starts can overlap in the axial projection. The preview cannot verify spindle synchronization, machine travel, tool clearance or thread fit.
+The upper drawing shows the ideal groove in purple on the workpiece. Straight cutting lines are successive tool passes. Each revolution advances the tool by one lead. For example, a single-start thread with 0.8 mm pitch over 5 mm has 6.25 turns. Repeated passes deepen the same groove. The lower drawing shows the profile and infeed.
+
+**Simulate → View overlays → Ideal thread** shows the helix for an unmodified thread sent directly from Generate. During G33 the overlay follows axial travel and highlights the current start. It holds the last phase during rapid moves. Use **3D orbit** to inspect the opposite side. The overlay is schematic and does not model material removal or actual spindle feedback. Opened and edited programs lack the original geometry and show only the programmed motion.
+
+Preview uses lead times RPM for axial speed. It omits index waits, acceleration and drive physics. Distinct starts can overlap in the axial projection. The preview cannot verify spindle synchronization, machine travel, tool clearance or thread fit.
 
 ### Milling options
 

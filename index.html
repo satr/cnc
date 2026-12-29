@@ -9,16 +9,16 @@
       if (localStorage.getItem('cnc-theme') === 'dark') document.documentElement.dataset.theme = 'dark';
     } catch { /* Use the light theme when storage is disabled. */ }
   </script>
-  <link rel="stylesheet" href="style.css?v=units">
+  <link rel="stylesheet" href="style.css?v=helix">
   <script defer src="units.js?v=units"></script>
   <script defer src="model.js?v=lathe-axes"></script>
-  <script defer src="view.js?v=path-comparison"></script>
+  <script defer src="view.js?v=helix"></script>
   <script defer src="settings.js"></script>
   <script defer src="primitives.js?v=lathe-axes"></script>
   <script defer src="machine.js?v=machine-profiles"></script>
   <script defer src="physics.js?v=long-physics"></script>
   <script defer src="layouts.js?v=generated-axes"></script>
-  <script defer src="ui.js?v=lathe-axes"></script>
+  <script defer src="ui.js?v=helix"></script>
 </head>
 <body>
   <dialog id="use-disclaimer" aria-labelledby="use-disclaimer-title" aria-describedby="use-disclaimer-description">
@@ -128,7 +128,7 @@
             <svg id="turning-view" hidden viewBox="0 0 360 236" role="img" aria-label="Outside turning path, axial Z and radial X"></svg>
             <svg id="thread-profile" hidden viewBox="0 0 360 96" role="img"></svg>
             <p id="mark-position"></p>
-            <div class="primitive-diagram-key"><span class="legend-command">Cut</span><span class="diagram-rapid">Rapid travel</span><span class="diagram-plunge" id="plunge-key">Plunge</span></div>
+            <div class="primitive-diagram-key"><span class="thread-key" id="groove-key" hidden>Thread groove</span><span class="legend-command" id="cut-key">Cut</span><span class="diagram-rapid">Rapid travel</span><span class="diagram-plunge" id="plunge-key">Plunge</span></div>
             <p id="primitive-diagram-message" role="status"></p>
           </figure>
           <div class="output-panel">
@@ -331,6 +331,7 @@ M30</textarea>
         <div class="legend-item"><span id="command-legend" class="legend-command">Programmed path</span><span data-help="The path commanded by the NC program. Compare it with calculated and physics-based motion on the same timeline."></span></div>
         <div id="model-legend" class="legend-item" hidden><span class="legend-calculated">Calculated motion</span><span data-help="The analytical drive and backlash result before applying the physics engine."></span></div>
         <div id="physics-legend" class="legend-item" hidden><span class="legend-model">Physics motion</span><span data-help="The motion predicted by the physics engine, with backlash if enabled."></span></div>
+        <div class="legend-item" id="thread-legend" hidden><span class="thread-key"></span></div>
         <div id="progress-legend" class="progress-legend" hidden>
           <div class="legend-item"><span class="legend-traveled">Traveled</span></div>
           <div class="legend-item"><span class="legend-remaining">Remaining</span></div>
@@ -352,6 +353,7 @@ M30</textarea>
           <label><input id="grid-y" type="checkbox"> Y=0</label>
           <label><input id="grid-z" type="checkbox"> Z=0</label>
           <label><input id="axis-arrows" type="checkbox" checked> Axis arrows</label>
+          <label hidden><input id="show-thread" type="checkbox" checked> Ideal thread</label>
           <label><input id="show-programmed-path" type="checkbox" checked> Programmed path</label>
           <label><input id="show-calculated-path" type="checkbox" checked> Calculated motion</label>
           <label><input id="show-physics-path" type="checkbox" checked> Physics motion</label>

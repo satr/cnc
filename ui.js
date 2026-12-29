@@ -38,7 +38,7 @@ let palette = readPalette();
 const axisColor = axis => [palette.error, palette.green, palette.blue][axis];
 const toolRotationIds = ['tool-rotation-x', 'tool-rotation-y', 'tool-rotation-z'];
 const fields = ['line-numbers', 'line-descriptions', 'command-set', 'save-extension', 'rapid', 'speed', 'mechanics', 'grid-x', 'grid-y', 'grid-z', 'axis-arrows', 'tool', 'show-status', 'machine-enabled', 'machine-mode',
-  'grid-step', 'tool-direction', 'show-programmed-path', 'show-calculated-path', 'show-physics-path', ...toolRotationIds];
+  'grid-step', 'tool-direction', 'show-thread', 'show-programmed-path', 'show-calculated-path', 'show-physics-path', ...toolRotationIds];
 let storage;
 try { storage = globalThis.localStorage; } catch { /* Local storage may be disabled. */ }
 const disclaimer = byId('use-disclaimer');
@@ -443,6 +443,108 @@ function updateProgressLegend() {
   byId('command-legend').classList.toggle('dashed', paths.length > 1);
   byId('progress-legend').hidden = !showProgress || !progressPath;
 }
+function setupThreadOverlay() {
+  const source = generated?.thread;
+  if (!source || result.cam || source.source !== program.value || !result.synchronized) return;
+  const plan = DdcsPrimitives.threadPlan('threadTurn', source.input);
+  const {map, signs} = threadAxes();
+  const [radial, transverse, axial] = map;
+  const center = result.samples[0].command[transverse];
+  // Complete a right-handed local frame even when controller axes are swapped.
+  const normal = ((radial + 1) % 3 === transverse ? 1 : -1) * signs[0] * signs[2];
+  const point = (r, t, z) => {
+    const xyz = [];
+    xyz[radial] = r * signs[0];
+    xyz[transverse] = center + normal * t;
+    xyz[axial] = plan.face + z * signs[2];
+    return xyz;
+  };
+  const cuts = new Map(), previousCuts = new Map();
+  let last;
+  result.lines.forEach(({text, line}) => {
+    if (/^G33 /.test(text)) {
+      last = plan.paths[cuts.size];
+      cuts.set(line, last);
+    } else if (last) previousCuts.set(line, last);
+  });
+  const radius = plan.major / 2;
+  for (const [index, mid] of [[radial, 0], [transverse, center]]) {
+    worldLow[index] = Math.min(worldLow[index], mid - radius);
+    worldHigh[index] = Math.max(worldHigh[index], mid + radius);
+  }
+  result.thread = {plan, cuts, previousCuts, point, axial, sign: signs[2]};
+}
+
+function drawThreadOverlay(ctx, panel, readout) {
+  const {plan, cuts, point, axial, sign} = result.thread;
+  const project = (r, t, z) => panel.fit(point(r, t, z));
+  const cut = cuts.get(readout.line);
+  const distance = (plan.face - readout.point.command[axial]) * sign;
+  // Hold the last synchronized phase during rapids. Index waits are unknown.
+  const phase = cut || result.thread.previousCuts.get(readout.line);
+  const advance = phase ? (cut ? distance : plan.length) + phase.shift : 0;
+  const curves = DdcsView.threadHelix(plan, advance, phase?.start);
+  const radius = plan.major / 2;
+  const ring = Array.from({length: 65}, (_, i) =>
+    [radius * Math.cos(Math.PI * i / 32), radius * Math.sin(Math.PI * i / 32)]);
+  ctx.save();
+  ctx.strokeStyle = palette.ink;
+  ctx.globalAlpha = .35;
+  ctx.lineWidth = 1;
+  for (const z of [0, -plan.length]) {
+    ctx.beginPath();
+    for (const [r, t] of ring) ctx.lineTo(...project(r, t, z));
+    ctx.stroke();
+  }
+  // The two tangent generators bound the cylinder in any orthographic view.
+  const [x, y] = project(0, 0, 0);
+  const [u, v] = project(0, 0, -plan.length);
+  const side = (r, t) => {
+    const [a, b] = project(r, t, 0);
+    return (a - x) * (v - y) - (b - y) * (u - x);
+  };
+  const angle = Math.atan2(side(0, 1), side(1, 0));
+  const edge = [radius * Math.cos(angle), radius * Math.sin(angle)];
+  const corners = [project(...edge, 0), project(...edge, -plan.length),
+    project(-edge[0], -edge[1], -plan.length), project(-edge[0], -edge[1], 0)];
+  ctx.fillStyle = palette.ink;
+  ctx.globalAlpha = .09;
+  ctx.beginPath();
+  corners.forEach(p => ctx.lineTo(...p));
+  ctx.fill();
+  ctx.globalAlpha = .4;
+  for (const offset of [0, Math.PI]) {
+    const r = radius * Math.cos(angle + offset), t = radius * Math.sin(angle + offset);
+    ctx.beginPath();
+    ctx.moveTo(...project(r, t, 0));
+    ctx.lineTo(...project(r, t, -plan.length));
+    ctx.stroke();
+  }
+  ctx.strokeStyle = palette.purple;
+  curves.forEach((curve, start) => {
+    const near = new Path2D(), far = new Path2D();
+    let previous;
+    for (const [r, t, z] of curve) {
+      const current = project(r, t, z);
+      const depth = t * Math.cos(angle) - r * Math.sin(angle);
+      if (previous) {
+        const path = (plan.internal ? -depth : depth) >= 0 ? near : far;
+        path.moveTo(...previous);
+        path.lineTo(...current);
+      }
+      previous = current;
+    }
+    ctx.lineCap = 'round';
+    ctx.lineWidth = 1.3;
+    ctx.globalAlpha = .19;
+    ctx.stroke(far);
+    ctx.lineWidth = cut?.start === start ? 3 : 2;
+    ctx.globalAlpha = cut && cut.start !== start ? .48 : .95;
+    ctx.stroke(near);
+  });
+  ctx.restore();
+}
+
 function draw(panel) {
   const ctx = panel.canvas.getContext('2d');
   ctx.clearRect(0, 0, 600, 380);
@@ -464,6 +566,7 @@ function draw(panel) {
     ctx.strokeStyle = axisColor(axis) + '55';
     ctx.stroke(plane);
   });
+  if (result.thread && byId('show-thread').checked) drawThreadOverlay(ctx, panel, readout);
   panel.arrows.forEach((segment, axis) => drawArrow(ctx, segment, axis));
   let toolTip;
   const progressIndex = panel.pathsMetadata.findIndex(path => !path.partial);
@@ -752,6 +855,19 @@ function seek(time) {
   byId('timeline').value = time;
   const total = result?.samples.at(-1).time ?? 0;
   const line = result?.readout(time).line;
+  const legend = byId('thread-legend');
+  const toggle = byId('show-thread');
+  toggle.parentElement.hidden = !result?.thread;
+  legend.hidden = !result?.thread || !toggle.checked;
+  if (!legend.hidden) {
+    const {plan, cuts} = result.thread;
+    const cut = cuts.get(line);
+    const label = plan.length / plan.pitch > 320 ? 'Pitch too fine to display' :
+      'Ideal thread · ' + diagramNumber(plan.pitch) + ' ' + unit() + ' pitch';
+    const caption = label + (cut ?
+      ' · Start ' + (cut.start + 1) + '/' + plan.starts + ' · Pass ' + cut.pass + '/' + plan.passes : '');
+    if (legend.firstElementChild.textContent !== caption) legend.firstElementChild.textContent = caption;
+  }
   highlightProgramLine(program.value === previewedSource ? line || 0 : 0);
   byId('clock').value = time.toFixed(2) + ' / ' + total.toFixed(2) + ' s' + (line ? ' · line ' + line : '');
   if (compact.matches || !byId('workspace').classList.contains('multiple')) draw(panels[activeView]);
@@ -816,12 +932,13 @@ function presentPreview(preview, machine, mechanics, plannedTime) {
       }
     }
   }
+  setupThreadOverlay();
   updateGrid();
   toolHeight = Math.max(0.001, ...worldHigh.map((value, i) => value - worldLow[i])) * 0.12;
   updateTool();
   const estimate = result.samples.at(-1).time.toFixed(2);
   byId('program-label').textContent = program.value === program.defaultValue ? 'Example' : '';
-  byId('status').textContent = result.synchronized ? 'G33 · Ideal axis motion only. Spindle index, acceleration and physics omitted.' :
+  byId('status').textContent = result.thread ? 'G33 · The tool moves straight as the work turns. Ideal motion only.' : result.synchronized ? 'G33 · Ideal axis motion only. Spindle index, acceleration and physics omitted.' :
     result.physicsPending ? 'Running experimental physics simulation…' :
     result.physicsError ? 'Calculated motion available · ' + result.physicsError :
     result.physics ? 'Program loaded · Experimental physics simulation' : machine ? 'Program loaded · Machine timing' : 'Program loaded.';
@@ -985,6 +1102,7 @@ function startPhysicsWhenShownAlone() {
 }
 
 byId('overlays').addEventListener('change', event => {
+  if (event.target.id === 'show-thread') seek(currentTime);
   if (pathOverlayIds.includes(event.target.id) && startPhysicsWhenShownAlone()) return;
   if (event.target === byId('show-status') && event.target.checked) {
     for (const panel of panels) panel.metricMode.value = panel.visibleMetricMode;
@@ -1744,6 +1862,42 @@ for (const id of ['top-view', 'side-view']) {
   });
 }
 
+function drawThreadStock(plan, face, axis, scale) {
+  const x = face - plan.length * scale;
+  const radius = plan.major * scale / 2;
+  const width = face - x;
+  const gradient = svgNode(turningView, 'linearGradient', {id: 'stock-shade', x2: 0, y2: 1});
+  for (const [offset, opacity] of [[0, .32], [.32, .05], [.65, .15], [1, .34]]) {
+    svgNode(gradient, 'stop', {offset, 'stop-color': 'var(--muted)', 'stop-opacity': opacity});
+  }
+  svgNode(turningView, 'rect', {x, y: axis - radius, width, height: 2 * radius,
+    fill: 'url(#stock-shade)', stroke: 'var(--muted)', 'stroke-width': .8});
+  const inner = plan.minor * scale / 2;
+  for (const y of [axis - inner, axis + inner]) {
+    svgNode(turningView, 'path', {class: 'diagram-level', d: 'M' + x + ' ' + y + 'H' + face});
+  }
+  const grooves = DdcsView.threadHelix(plan);
+  const thickness = Math.min(7, plan.pitch * scale * .36);
+  // A cutaway shows the far wall of a bore. An outside thread shows the near wall.
+  for (const curve of grooves) {
+    const rear = curve.map(([r, , z]) => (face + z * scale).toFixed(2) + ' ' + (axis - r * scale).toFixed(2));
+    svgNode(turningView, 'path', {class: 'groove', d: 'M' + rear.join('L'), opacity: .25, 'stroke-width': 1});
+    let path = '', visible = false;
+    for (const [r, t, z] of curve) {
+      if ((plan.internal ? -t : t) < -1e-8) { visible = false; continue; }
+      path += (visible ? 'L' : 'M') + (face + z * scale).toFixed(2) + ' ' + (axis - r * scale).toFixed(2);
+      visible = true;
+    }
+    for (const [weight, opacity] of [[thickness, .24], [Math.min(1.7, thickness), 1]]) {
+      svgNode(turningView, 'path', {class: 'groove', d: path, opacity, 'stroke-width': weight});
+    }
+  }
+  svgNode(turningView, 'text', {x: 180, y: 38, class: 'diagram-annotation', 'text-anchor': 'middle'},
+    grooves.length ? plan.passes + (plan.passes === 1 ? ' tool pass' : ' tool passes') +
+      (plan.starts > 1 ? ' per start' : '') + ' · ' + diagramNumber(plan.length / plan.lead) + ' turns per start' :
+      'Pitch too fine to display');
+}
+
 function drawTurning(inputs, moves, thread) {
   const n = id => DdcsSettings.decimal(inputs[id]);
   const stock = thread ? thread.major / 2 : n('stock') / 2;
@@ -1754,14 +1908,9 @@ function drawTurning(inputs, moves, thread) {
   const face = 176 + (length - approach) * scale / 2;
   const left = face - length * scale;
   turningView.replaceChildren();
-  svgNode(turningView, 'rect', {class: 'diagram-outline', x: left, y: axis - stock * scale,
+  if (thread) drawThreadStock(thread, face, axis, scale);
+  else svgNode(turningView, 'rect', {class: 'diagram-outline', x: left, y: axis - stock * scale,
     width: length * scale, height: stock * scale * 2});
-  if (thread) {
-    const inner = thread.minor * scale / 2;
-    for (const y of [axis - inner, axis + inner]) {
-      svgNode(turningView, 'path', {class: 'diagram-level', d: 'M' + left + ' ' + y + 'H' + face});
-    }
-  }
   svgNode(turningView, 'path', {class: 'diagram-level', d: 'M22 ' + axis + ' H338'});
   const point = ([x, , z]) => [face + (z - n('face')) * scale, axis - x * scale].join(' ');
   const paths = {rapid: [], cut: []};
@@ -1771,7 +1920,7 @@ function drawTurning(inputs, moves, thread) {
   for (const [kind, steps] of Object.entries(paths)) {
     svgNode(turningView, 'path', {class: 'diagram-' + kind, d: steps.join(' ')});
   }
-  const title = thread ? thread.side + ' · ' + thread.hand + ' hand' : 'Outside turning · X radius';
+  const title = thread ? thread.side + (thread.internal ? ' cutaway · ' : ' · ') + thread.hand + ' hand' : 'Outside turning · X radius';
   const directions = thread ? threadLabel('+Z →  +X ↑') : '+Z →  +X ↑';
   turningView.setAttribute('aria-label', title + ', ' + directions);
   svgNode(turningView, 'text', {x: 12, y: 20, class: 'diagram-label'}, title);
@@ -2162,6 +2311,8 @@ function renderPrimitive() {
   if (milling) lastMill = type;
   if (turn) lastTurn = type;
   const latheThread = type === 'threadTurn';
+  byId('groove-key').hidden = !latheThread;
+  byId('cut-key').textContent = latheThread ? 'Tool passes' : 'Cut';
   const axisText = text => latheThread ? threadLabel(text) : text;
   byId('thread-standard').hidden = byId('thread-note').hidden = !isThread(type);
   byId('thread-note').textContent = latheThread ?

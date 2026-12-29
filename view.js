@@ -125,7 +125,23 @@
     });
   }
 
-  const view = {project, atTime, indexAtTime, motionReadout, gridBounds, planeGrid, toolRim};
+  // Local frame: radial, transverse, axial. Distance runs from the face into the work.
+  function threadHelix(plan, advance = 0, activeStart = 0) {
+    const {length, lead, starts, right, major, minor} = plan;
+    const turns = length / lead;
+    // At subpixel pitch show the envelope instead of aliasing or allocating unbounded paths.
+    if (turns * starts > 320) return [];
+    const count = Math.max(2, Math.ceil(turns * 40));
+    const radius = (major + minor) / 4;
+    return Array.from({length: starts}, (_, start) => Array.from({length: count + 1}, (_, i) => {
+      const distance = length * i / count;
+      const angle = (right ? 1 : -1) * 2 * Math.PI *
+        ((advance - distance) / lead + (activeStart - start) / starts);
+      return [radius * Math.cos(angle), radius * Math.sin(angle), -distance];
+    }));
+  }
+
+  const view = {threadHelix, project, atTime, indexAtTime, motionReadout, gridBounds, planeGrid, toolRim};
   if (typeof module !== 'undefined') module.exports = view;
   else globalThis.DdcsView = view;
 }());

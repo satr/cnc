@@ -629,3 +629,6 @@ footer a { color: inherit; }
 @media (max-width: 359px) {
   .masthead h1 svg { display: none; }
 }
+
+.thread-key { color: var(--purple); }
+#turning-view .groove { fill: none; stroke: var(--purple); stroke-linecap: round; }

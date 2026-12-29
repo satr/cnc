@@ -164,3 +164,31 @@ test('thread output respects the axial sign, face coordinate, units and moving h
   assert.ok(run(moving).samples.every(s => s.command[0] === 0));
   assert.throws(() => run(moving.replace('G19', 'G17')));
 });
+
+test('thread drawing uses lead, handedness and the full fractional turn at the end', () => {
+  const {threadHelix} = require('../view');
+  const input = {major: 5, minor: 4.018505, pitch: .8, length: 5};
+  for (const hand of ['Right', 'Left']) {
+    const plan = threadPlan('threadTurn', {...input, hand});
+    const [curve] = threadHelix(plan);
+    const radius = (input.major + input.minor) / 4;
+    near(curve[0][0], radius);
+    near(curve[40][0], radius);
+    near(curve[40][2], -.8);
+    near(curve.at(-1)[0], 0);
+    near(curve.at(-1)[1], hand === 'Right' ? -radius : radius);
+    near(curve.at(-1)[2], -5);
+  }
+});
+
+test('each start meets the tool at the synchronized advance and extreme pitch stays bounded', () => {
+  const {threadHelix} = require('../view');
+  const plan = threadPlan('threadTurn', {...base, starts: 3, length: 6});
+  const curves = threadHelix(plan, 1.5, 2);
+  assert.equal(curves.length, 3);
+  near(curves[2][20][2], -1.5);
+  near(curves[2][20][1], 0);
+  near(curves[2][20][0], 5.75);
+  near(curves[1][20][0], -5.75 / 2);
+  assert.deepEqual(threadHelix({...plan, length: 100000}), []);
+});
