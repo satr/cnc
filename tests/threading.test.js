@@ -136,3 +136,31 @@ test('generated M5 thread follows the selected slides while posted NC keeps its 
   const custom = kinematics('lathe', {axes: ['Y', 'X', 'Z'], signs: [1, 1, -1]});
   assert.ok(play(previewAxes('lathe', custom, true)).some(s => s.command[0] === 5 && s.command[1] > 0));
 });
+
+test('fixed-headstock thread posts X and Y directly, including approach and return', () => {
+  const {kinematics, programAxes} = require('../layouts');
+  const axes = programAxes('lathe', kinematics('lathe'));
+  const nc = generate('threadTurn', {major: 5, minor: 4.018505, pitch: .8, length: 5}, false, axes);
+  assert.match(nc, /^G17$/m);
+  assert.match(nc, /^G0 Y3\nG0 X3$/m);
+  assert.equal(nc.match(/^G33 Y-5 K0\.8$/gm).length, 5);
+  assert.doesNotMatch(nc, /Z/);
+  const {samples} = simulate(assemble(nc, 'G21\nG90\nG54'), {...setup, start: [0, 0, 7]});
+  assert.ok(samples.every(s => s.command[2] === 7));
+  assert.deepEqual(samples.at(-1).command, [3, 3, 7]);
+});
+
+test('thread output respects the axial sign, face coordinate, units and moving headstock', () => {
+  const {kinematics, programAxes} = require('../layouts');
+  const axes = programAxes('lathe', kinematics('lathe', {axes: ['Y', 'X', 'Z'], signs: [-1, 1, -1]}));
+  const nc = generate('threadTurn', {...base, face: 2.54, pitch: 1.27, length: 5.08, flank: '+Z flank'}, true, axes);
+  assert.match(nc, /−X flank/);
+  assert.match(nc, /^G33 X0\.3 K0\.05$/m);
+  const {samples} = simulate(assemble(nc, 'G20\nG90\nG54'), setup);
+  assert.ok(samples.some(s => s.command[1] < 0 && Math.abs(s.command[0] - 7.62) < 1e-6));
+  const moving = generate('threadTurn', base, false, programAxes('columnLathe', kinematics('columnLathe')));
+  assert.match(moving, /^G19$/m);
+  assert.match(moving, /^G0 Y6\.5$/m);
+  assert.ok(run(moving).samples.every(s => s.command[0] === 0));
+  assert.throws(() => run(moving.replace('G19', 'G17')));
+});

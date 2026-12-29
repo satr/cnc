@@ -168,9 +168,11 @@
         } else end[axes.indexOf(match[1])] = distance;
       }
       if (sync) {
-        if (!radiusMode || !fixedSpeed || !running || !seen.has('Z') || seen.size !== 2 ||
-            !(lead > 0) || !(rpm > 0) || !Number.isFinite(lead * rpm) || position[2] === end[2]) {
-          throw new Error('Expected G8, G97, running spindle and G33 Z… K… with positive lead at line ' + line + '.');
+        const axis = axes.findIndex(letter => seen.has(letter));
+        if (!radiusMode || !fixedSpeed || !running || axis < 0 || seen.size !== 2 ||
+            (plane ? plane[2] === axis : axis !== 2) ||
+            !(lead > 0) || !(rpm > 0) || !Number.isFinite(lead * rpm) || position[axis] === end[axis]) {
+          throw new Error('Expected G8, G97, running spindle and single-axis G33 in the selected plane with positive K at line ' + line + '.');
         }
         feed = lead * rpm;
       } else if ((code !== 'G0' && code !== 'G1' && !arc) || (code !== 'G0') !== seen.has('F') ||

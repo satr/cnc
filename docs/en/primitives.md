@@ -53,7 +53,7 @@ The calculation uses the [ISO 724 design diameters](https://standards.iteh.ai/ca
 
 - **Pitch** is the axial spacing of adjacent crests. **Starts** counts independent helices. A three-start thread with a pitch of 0.5 mm advances 1.5 mm per revolution.
 - **Included angle** defaults to 60°. Match it to the actual cutter or insert. Software cannot change the physical edge angle.
-- **Infeed → Both** advances radially. **+Z flank** or **−Z flank** follows the selected wall, shifting the shallower passes and taking most of the cut on the opposite wall. Each approach ends on the same final profile. A full V edge can touch both sides. This operation does not register to an existing thread for repair.
+- **Infeed → Both** advances radially. Choosing either signed axial flank follows the selected wall, shifting the shallower passes and taking most of the cut on the opposite wall. Each approach ends on the same final profile. A full V edge can touch both sides. This operation does not register to an existing thread for repair.
 - The axial section shows an ideal sharp V. Orange lines show intermediate cuts. Tip radius, crest truncation, thread tolerance, helix clearance and tool deflection require separate checks.
 
 #### Thread milling
@@ -68,11 +68,13 @@ The generator uses the XY plane with incremental I/J offsets. Clockwise G2 desce
 
 Select **Generic controller** in the application. Output targets [LinuxCNC G33](https://linuxcnc.org/docs/stable/html/gcode/g-code.html#gcode:g33) with a spindle encoder, index and at-speed feedback. The DDCS post vocabulary does not enable this operation.
 
-Full programs use their own G20 or G21 absolute G54 setup, G18, X radius mode G8, fixed speed G97 and the entered RPM. Both hands travel toward negative Z. Right uses M3 and left uses M4. Verify spindle direction, tool orientation, chuck retention and the suitability of reverse rotation. A snippet includes the mode changes and spindle start. The full program also stops the spindle.
+Select the lathe in **Simulate → Machine configuration** before generating a thread. The diagram, face coordinate, flank names, approach moves and G33 use the assigned slides and directions. The default fixed headstock uses X for radius and Y for travel (G17). The moving headstock uses Y for radius and Z for travel (G19). Without a lathe selection the fallback is X and Z (G18). Check the displayed directions before saving. Reopen this output as **Posted controller axes**.
 
-Verify a clear first Z move in front of the work, space for each radial move and room for synchronization before the face. Each additional start increases the approach by one pitch. Flank infeed adds axial clearance. Provide an unobstructed runout groove at the endpoint for radial withdrawal, including room for deceleration. Internal work requires a suitable boring bar and clearance inside the bore.
+Full programs use their own G20 or G21 absolute G54 setup, G8, fixed speed G97 and the entered RPM. Both hands follow the displayed axial travel direction. Right uses M3 and left uses M4. Verify spindle direction, tool orientation, chuck retention and the suitability of reverse rotation. A snippet includes the mode changes and spindle start. The full program also stops the spindle.
 
-Preview uses lead times RPM for axial speed. It displays the programmed axes without spindle rotation, index waits, acceleration or drive physics. Distinct starts can overlap in the XZ projection. The preview cannot verify spindle synchronization, machine travel, tool clearance or thread fit.
+Verify a clear first axial move in front of the work, space for each radial move and room for synchronization before the face. Each additional start increases the approach by one pitch. Flank infeed adds axial clearance. Provide an unobstructed runout groove at the endpoint for radial withdrawal, including room for deceleration. Internal work requires a suitable boring bar and clearance inside the bore.
+
+Preview uses lead times RPM for axial speed. It displays the programmed axes without spindle rotation, index waits, acceleration or drive physics. Distinct starts can overlap in the axial projection. The preview cannot verify spindle synchronization, machine travel, tool clearance or thread fit.
 
 ### Milling options
 

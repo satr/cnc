@@ -842,8 +842,24 @@ function displayPreviewAt(time) {
   panels.forEach(rebuild);
   seek(Number.isFinite(time) ? Math.min(total, Math.max(0, time)) : total);
 }
+function threadAxes() {
+  const {type, profiles} = configuration;
+  const axes = CncLayouts.programAxes(type, profiles[type]);
+  return axes.turning ? axes : {map: [0, 1, 2], signs: [1, 1, 1]};
+}
+
+function threadLabel(text) {
+  const {map, signs} = threadAxes();
+  return text.replace(/([+−]?)([XZ])\b/g, (_, sign, letter) => {
+    const index = letter === 'X' ? 0 : 2;
+    const prefix = sign && signs[index] < 0 ? (sign === '+' ? '−' : '+') : sign;
+    return prefix + letters[map[index]];
+  });
+}
+
 function previewAxes(origin = generated) {
   const {type, profiles} = configuration;
+  if (origin?.type === 'threadTurn' && !origin.inputs[type]) return undefined;
   return CncLayouts.previewAxes(type, profiles[type], origin ? isTurn(origin.type) : undefined, origin?.inputs[type]);
 }
 
@@ -1339,7 +1355,7 @@ const threadHelp = {
 const primitiveHelp = {
   stock: 'Diameter of the cylindrical blank in mm.',
   finished: 'Target outside diameter after the last pass, in mm.',
-  length: 'Distance along negative Z from the front face, in mm.',
+  length: 'Distance along −Z from the front face, in mm.',
   face: 'Z position of the front face in mm.',
   radialStep: 'Maximum reduction in radius per pass. The diameter decreases by twice this amount.',
   approach: 'Axial gap in front of the face for radial approach moves, in mm.',
@@ -1756,9 +1772,10 @@ function drawTurning(inputs, moves, thread) {
     svgNode(turningView, 'path', {class: 'diagram-' + kind, d: steps.join(' ')});
   }
   const title = thread ? thread.side + ' · ' + thread.hand + ' hand' : 'Outside turning · X radius';
-  turningView.setAttribute('aria-label', title + ', axial Z and radial X');
+  const directions = thread ? threadLabel('+Z →  +X ↑') : '+Z →  +X ↑';
+  turningView.setAttribute('aria-label', title + ', ' + directions);
   svgNode(turningView, 'text', {x: 12, y: 20, class: 'diagram-label'}, title);
-  svgNode(turningView, 'text', {x: 348, y: 20, class: 'diagram-directions', 'text-anchor': 'end'}, '+Z →  +X ↑');
+  svgNode(turningView, 'text', {x: 348, y: 20, class: 'diagram-directions', 'text-anchor': 'end'}, directions);
   svgNode(turningView, 'text', {x: 180, y: 221, class: 'diagram-annotation', 'text-anchor': 'middle'},
     thread ? 'Ø' + diagramNumber(thread.major) + ' / Ø' + diagramNumber(thread.minor) + ' · Lead ' + diagramNumber(thread.lead) + ' ' + unit() + '/rev' :
     'Ø' + diagramNumber(n('stock')) + ' → Ø' + diagramNumber(n('finished')) + ' · Length ' + diagramNumber(length) + ' ' + unit());
@@ -1768,7 +1785,8 @@ function drawThreadProfile(plan) {
   const view = byId('thread-profile');
   view.replaceChildren();
   view.removeAttribute('hidden');
-  const label = plan.angle + '° · ' + plan.flank + ' · ' + plan.starts + ' start' + (plan.starts > 1 ? 's' : '');
+  const axisText = text => plan.mill ? text : threadLabel(text);
+  const label = plan.angle + '° · ' + axisText(plan.flank) + ' · ' + plan.starts + ' start' + (plan.starts > 1 ? 's' : '');
   view.setAttribute('aria-label', 'Ideal V profile, ' + label);
   const scale = Math.min(102 / plan.pitch, 48 / plan.depth);
   const spacing = plan.pitch * scale;
@@ -1777,7 +1795,7 @@ function drawThreadProfile(plan) {
   const direction = plan.internal ? -1 : 1;
   const root = top + direction * plan.depth * scale;
   const text = (x, y, value) => svgNode(view, 'text', {x, y, class: 'diagram-annotation'}, value);
-  text(12, 17, 'Axial section · +Z →');
+  text(12, 17, axisText('Axial section · +Z →'));
   text(188, 17, label);
   let profile = 'M' + (180 - 1.5 * spacing) + ' ' + top;
   for (const x of [180 - spacing, 180, 180 + spacing]) {
@@ -1847,18 +1865,21 @@ function schedulePrimitiveDiagram() {
     byId('preview-stats').replaceChildren();
     byId('mark-position').textContent = '';
     try {
-      const snippet = DdcsPrimitives.generate(type, inputs, imperial);
+      const axes = type === 'threadTurn' ? threadAxes() : undefined;
+      const snippet = DdcsPrimitives.generate(type, inputs, imperial, axes);
       const source = assembleOperation(type, snippet);
       const sourceLines = source.split('\n');
       const {samples} = DdcsModel.simulate(source, {start: [0, 0, 0], rapid: 200, gap: [0, 0, 0], preload: [1, 1, 1]});
       // Discard the assumed approach from the simulator origin to the first XY point.
       const firstXY = isTurn(type) ? 1 : samples.findIndex(({line}) => /^G0 X/.test(sourceLines[line - 1] || ''));
       const moves = samples.slice(Math.max(firstXY, 0)).map(({command, line}) =>
-        ({point: command, rapid: /^G0 /.test(sourceLines[line - 1] || ''),
+        ({point: axes ? axes.map.map((axis, i) => command[axis] * axes.signs[i]) : command, rapid: /^G0 /.test(sourceLines[line - 1] || ''),
           positioning: /^G0 X/.test(sourceLines[line - 1] || ''),
           plunge: /^G1 Z/.test(sourceLines[line - 1] || '')}));
       showDrawing();
       if (isTurn(type)) {
+        // Draw in the local axial/radial frame, with signed controller directions.
+        if (axes) inputs.face = String(DdcsSettings.decimal(inputs.face) * axes.signs[2]);
         drawTurning(inputs, moves, type === 'threadTurn' ? DdcsPrimitives.threadPlan(type, inputs) : null);
       } else {
         const dimensions = primitiveDimensions(type, inputs, spec.fields, moves);
@@ -2141,9 +2162,10 @@ function renderPrimitive() {
   if (milling) lastMill = type;
   if (turn) lastTurn = type;
   const latheThread = type === 'threadTurn';
+  const axisText = text => latheThread ? threadLabel(text) : text;
   byId('thread-standard').hidden = byId('thread-note').hidden = !isThread(type);
   byId('thread-note').textContent = latheThread ?
-    'LinuxCNC G33 · CAM X radius, −Z travel. Simulation maps these axes to the selected lathe. Requires an indexed spindle, clear entry and end relief. Right uses M3, left uses M4. Verify tool orientation. Ideal motion only.' :
+    axisText('LinuxCNC G33 · +X radius, −Z travel. ') + 'Requires an indexed spindle, clear entry and end relief. Right uses M3, left uses M4. Verify tool orientation. Ideal motion only.' :
     'Start with a prepared bore or boss. Measure the cutter and neck. Check reach and end relief. Presets set pitch and remember tool dimensions locally.';
   byId('template-note').textContent = latheThread ?
     'Uses a dedicated ' + unitCode() + ' G90 G54 program with G8, G97 and the selected spindle RPM. A snippet includes spindle start and changes modes.' :
@@ -2192,7 +2214,7 @@ function renderPrimitive() {
     } else {
       const caption = document.createElement('span');
       caption.className = 'primitive-label';
-      caption.textContent = id === 'stepDown' ? 'Max depth per pass' : unitText(label);
+      caption.textContent = id === 'stepDown' ? 'Max depth per pass' : axisText(unitText(label));
       wrapper.append(caption, control);
       if (!options) control.inputMode = 'decimal';
     }
@@ -2200,7 +2222,7 @@ function renderPrimitive() {
     if (options) {
       for (const option of options) {
         const name = option.charAt(0).toUpperCase() + option.slice(1);
-        control.add(new Option(name, option));
+        control.add(new Option(axisText(name), option));
       }
     }
     if (!options && control.type !== 'checkbox' && !dimensionless.has(id)) setMeasure(control, saved[id] ?? value);
@@ -2213,7 +2235,7 @@ function renderPrimitive() {
     field.append(wrapper);
     const help = (isThread(type) && threadHelp[id]) || primitiveHelp[id];
     if (help || id === 'x' || id === 'y') {
-      field.append(makeInfo(unitText(label), unitText(help || ''), id === 'arcOutput' ? 'arcs' : undefined));
+      field.append(makeInfo(axisText(unitText(label)), axisText(unitText(help || '')), id === 'arcOutput' ? 'arcs' : undefined));
     }
     controls.set(id, field);
   }
@@ -2310,7 +2332,8 @@ function generatedPrimitive() {
   const input = operationInput();
   const asProgram = byId('primitive-as-program').checked;
   const isTemplate = Boolean(DdcsPrimitives.types[type].template);
-  const snippet = asProgram && isTemplate ? '' : DdcsPrimitives.generate(type, input, imperial);
+  const snippet = asProgram && isTemplate ? '' : DdcsPrimitives.generate(type, input, imperial,
+    type === 'threadTurn' ? threadAxes() : undefined);
   const start = type === 'start' ? input.template : primitiveSettings[templateKey('start')]?.template;
   const end = type === 'end' ? input.template : primitiveSettings[templateKey('end')]?.template;
   if (type === 'threadTurn' && profile === 'ddcs') {
@@ -2319,12 +2342,12 @@ function generatedPrimitive() {
   if (imperial && profile === 'ddcs') throw new Error('The DDCS post vocabulary requires Metric. Choose Generic controller for G20.');
   const text = asProgram ? assembleOperation(type, snippet, start, end) : snippet;
   DdcsModel.validateCommands(text, profile === 'ddcs');
-  return {type, text, asProgram};
+  return {type, text, asProgram, input};
 }
 
 function chooseCutView(type) {
   if (DdcsPrimitives.types[type].template) return;
-  const map = previewAxes()?.map ?? [0, 1, 2];
+  const map = previewAxes()?.map ?? (type === 'threadTurn' ? threadAxes().map : [0, 1, 2]);
   const hiddenAxis = map[isTurn(type) ? 1 : 2];
   const view = ['right', 'front', 'top'][hiddenAxis];
   const index = panels.findIndex(panel => panel.select.value === view);
@@ -2336,9 +2359,10 @@ function chooseCutView(type) {
   showActiveView();
 }
 
-function loadGeneratedProgram(type, text) {
+function loadGeneratedProgram(type, text, input) {
   const source = text + '\n\n';
   const origin = DdcsPrimitives.types[type].template ? null : {type, inputs: {}};
+  if (type === 'threadTurn') origin.thread = {input, imperial, source};
   const prepared = preparePreview(source, origin);
   replaceEditor(source, text.length + 1, origin);
   chooseCutView(type);
@@ -2452,9 +2476,9 @@ byId('sequence-save').addEventListener('click', async () => {
 
 byId('primitive-insert').addEventListener('click', () => {
   try {
-    const {type, text, asProgram} = generatedPrimitive();
+    const {type, text, asProgram, input} = generatedPrimitive();
     if (asProgram) {
-      loadGeneratedProgram(type, text);
+      loadGeneratedProgram(type, text, input);
       return;
     }
     const insertion = DdcsPrimitives.insert(program.value, text, program.selectionStart, type);
@@ -2463,6 +2487,9 @@ byId('primitive-insert').addEventListener('click', () => {
       if (DdcsPrimitives.readTemplateCommands(prefix, ['units']).units !== unitCode()) {
         throw new Error('Set ' + unitCode() + ' before inserting a ' + unit() + ' snippet.');
       }
+    }
+    if (type === 'threadTurn' && previewAxes()) {
+      throw new Error('Thread snippets use controller axes. Select Posted controller axes before inserting.');
     }
     replaceEditor(insertion.text, insertion.caret);
     byId('program-panel').open = true;
@@ -2587,6 +2614,7 @@ const configuration = {
   profiles: Object.fromEntries(Object.keys(CncLayouts.presets).map(id =>
     [id, CncLayouts.kinematics(id, restored.configuration?.profiles?.[id])]))
 };
+if (configuration.profiles.lathe.mount === 'head') configuration.profiles.lathe.mount = 'cross';
 for (const [id, {label}] of Object.entries(CncLayouts.presets)) configurationType.add(new Option(label, id));
 for (const axis of letters) configurationSpindle.add(new Option(axis, axis));
 for (const [id, label] of Object.entries(CncLayouts.mounts)) configurationMount.add(new Option(label, id));
@@ -2651,7 +2679,11 @@ function showConfiguration() {
   const cam = Boolean(previewAxes());
   configurationInput.value = cam ? 'cam' : 'controller';
   configurationSpindle.value = profile.spindle;
+  const fixed = type === 'lathe';
+  const movingMount = configurationMount.querySelector('[value="head"]');
+  movingMount.hidden = movingMount.disabled = fixed;
   configurationMount.value = profile.mount;
+  componentAxes[2].parentElement.hidden = fixed;
   configurationInsert.value = profile.insertDirection;
   byId('configuration-insert-label').hidden = type !== 'columnLathe' || profile.mount !== 'cross';
   componentAxes.forEach((select, index) => { select.value = profile.axes[index]; });
@@ -2659,15 +2691,21 @@ function showConfiguration() {
     select.value = signs[index];
     select.parentElement.hidden = turning && index === 1;
   });
-  configurationSigns.hidden = !cam;
+  const posting = turning && generated?.thread?.source === program.value && !cam;
+  configurationSigns.hidden = !cam && !posting;
+  for (const index of [0, 2]) {
+    const label = posting ? (index === 0 ? 'Radial ' : 'Axial ') + letters[map[index]] : 'CAM ' + letters[index];
+    camSigns[index].parentElement.firstChild.data = label + ' direction';
+  }
   byId('configuration-name').textContent = ' · ' + CncLayouts.presets[type].label;
   const mapping = map.flatMap((axis, index) => turning && index === 1 ? [] :
     [letters[index] + ' → ' + (signs[index] < 0 ? '−' : '+') + letters[axis]]).join(', ');
   const note = byId('preview-axes');
-  note.hidden = !cam;
-  note.textContent = cam ? 'CAM ' + mapping : '';
-  const spindleNote = cam && letters[map[2]] !== profile.spindle ?
-    ' CAM Z maps to ' + letters[map[2]] + ', while the spindle points along ' + profile.spindle + '.' : '';
+  const postedThread = generated?.thread && !cam;
+  note.hidden = !cam && !postedThread;
+  note.textContent = cam ? 'CAM ' + mapping : postedThread ? 'Thread · posted axes' : '';
+  const spindleNote = (cam || posting) && letters[map[2]] !== profile.spindle ?
+    ' The axial slide uses ' + letters[map[2]] + ', while the spindle points along ' + profile.spindle + '.' : '';
   const stock = turning ? (type === 'lathe' ? 'Workpiece rotates on the fixed headstock.' :
     'Workpiece rotates on the moving headstock.') : 'Workpiece is mounted on the cross slide.';
   const gang = type === 'columnLathe' ?
@@ -2677,9 +2715,19 @@ function showConfiguration() {
     'CAM ' + mapping + (turning ? ' (X is radius).' : '.') : 'Program uses controller XYZ directly.') + ' ' + stock + gang + spindleNote;
   drawConfiguration();
 }
-function applyConfiguration(updateView = false) {
+function applyConfiguration(updateView = false, changeAxes = updateView) {
+  if (changeAxes && primitiveType.value === 'threadTurn') renderPrimitive();
+  const thread = generated?.thread;
+  // Only rebuild pristine generator output. Never rewrite an opened file or edits.
+  if (changeAxes && thread && program.value === thread.source) {
+    const snippet = DdcsPrimitives.generate('threadTurn', thread.input, thread.imperial, threadAxes());
+    const source = DdcsPrimitives.assemble(snippet, (thread.imperial ? 'G20' : 'G21') + '\nG90\nG54') + '\n\n';
+    generated = {...generated, inputs: {}, thread: {...thread, source}};
+    program.value = source;
+    editorState = editorSnapshot();
+  }
   showConfiguration();
-  if (generated && updateView) chooseCutView(generated.type);
+  if (generated && updateView && (!thread || generated.thread.source === program.value)) chooseCutView(generated.type);
   persist();
   run(undefined, currentTime);
 }
@@ -2691,7 +2739,7 @@ configurationType.addEventListener('change', () => {
 configurationInput.addEventListener('change', () => {
   if (generated) generated.inputs[configuration.type] = configurationInput.value;
   else configuration.profiles[configuration.type].input = configurationInput.value;
-  applyConfiguration(true);
+  applyConfiguration(true, false);
 });
 configurationSpindle.addEventListener('change', () => {
   configuration.profiles[configuration.type].spindle = configurationSpindle.value;
@@ -2716,7 +2764,7 @@ componentAxes.forEach((select, index) => select.addEventListener('change', () =>
 }));
 camSigns.forEach((select, index) => select.addEventListener('change', () => {
   configuration.profiles[configuration.type].signs[index] = Number(select.value);
-  applyConfiguration();
+  applyConfiguration(false, true);
 }));
 themeButton.addEventListener('click', () => {
   const root = document.documentElement;

@@ -46,7 +46,7 @@ Playback can interpolate change along the perpendicular axis during an arc, crea
 
 **G32/G33** describe spindle-synchronized motion used for threading. **G76** is a multi-pass threading cycle on controllers that support it. **G73** uses short retracts for peck drilling, **G81** performs a basic drill cycle, **G82** adds a dwell, and **G83** performs deep-hole peck drilling. **G74/G84** run left-hand or right-hand tapping in DDCS. **M29** sets up rigid tapping when required by that controller. **G80** cancels a canned cycle on supporting controllers. In DDCS drilling cycles, **G98** returns to the initial level and **G99** returns to the R level.
 
-Playback supports axial LinuxCNC `G33 Z… K…` with G8, G97 and a running spindle at a positive RPM. K is the positive lead in program units per revolution. See [threading assumptions](primitives.md#thread-turning). Other cycles and reference moves are not expanded. The simulator's Holes primitive writes explicit moves for drilling and helical cutting.
+Playback supports single-axis LinuxCNC G33 in the selected plane (for example `G33 Y… K…` in G17) with G8, G97 and a running spindle at a positive RPM. K is the positive lead in program units per revolution. See [threading assumptions](primitives.md#thread-turning). Other cycles and reference moves are not expanded. The simulator's Holes primitive writes explicit moves for drilling and helical cutting.
 
 <a id="program-flow"></a>
 ## Program flow

@@ -161,7 +161,7 @@
       if (tool - neck - 2 * depth < .00001) throw new Error('Neck clearance is insufficient for this radial depth.');
       if (reach <= length || clearance - surface < .000001) throw new Error('Check usable reach and clearance above the face.');
     } else if (internal && stock - values.radialGap < .000001) {
-      throw new Error('Internal clearance must leave a positive X radius.');
+      throw new Error('Internal clearance must leave a positive radius.');
     }
     const paths = [];
     for (let start = 0; start < starts; start++) {
@@ -174,7 +174,7 @@
     return {...values, mill, internal, sign, stock, depth, lead, passes, paths, right: hand === 'Right'};
   }
 
-  function threadCode(type, input, imperial) {
+  function threadCode(type, input, imperial, axes) {
     const p = threadPlan(type, input);
     const fmt = n => dimension(n, imperial, 9);
     const lines = ['; ' + types[type].label + ' / ' + p.side + ' / ' + p.hand + ' hand',
@@ -182,21 +182,29 @@
       ' / starts ' + p.starts + ' / included angle ' + p.angle + ' / infeed ' + p.flank];
     const mark = ({start, pass}) => lines.push('; Start ' + (start + 1) + ' / pass ' + pass);
     if (!p.mill) {
+      const {map, signs} = axes ?? {map: [0, 1, 2], signs: [1, 1, 1]};
+      const radial = 'XYZ'[map[0]], axial = 'XYZ'[map[2]];
+      const plane = ['G19', 'G18', 'G17'][map[1]];
+      const radius = value => radial + fmt(signs[0] * value);
+      const distance = value => axial + fmt(signs[2] * value);
+      lines[1] = lines[1].replace(/([+−])Z flank/, (_, sign) =>
+        ((sign === '+') === (signs[2] > 0) ? '+' : '−') + axial + ' flank');
       const clear = p.stock - p.sign * p.radialGap;
-      const end = p.face - p.length;
+      const face = p.face * signs[2];
+      const end = face - p.length;
       // The spindle index is common to all passes. Stagger entry by one pitch per start.
       const allowance = p.flank === 'Both' ? 0 : p.depth * Math.tan(p.angle * Math.PI / 360);
-      lines.push('; LinuxCNC G33 / indexed spindle / X radius / clear runout required',
-        'G18', 'G8', 'G97', 'S' + p.rpm, p.right ? 'M3' : 'M4');
-      const front = p.face + p.approach + (p.starts - 1) * p.pitch + 2 * allowance;
-      lines.push('G0 Z' + fmt(front), 'G0 X' + fmt(clear));
+      lines.push('; LinuxCNC G33 / indexed spindle / ' + radial + ' radius / clear runout required',
+        plane, 'G8', 'G97', 'S' + p.rpm, p.right ? 'M3' : 'M4');
+      const front = face + p.approach + (p.starts - 1) * p.pitch + 2 * allowance;
+      lines.push('G0 ' + distance(front), 'G0 ' + radius(clear));
       for (const path of p.paths) {
         mark(path);
-        const entry = p.face + p.approach + path.start * p.pitch + allowance + path.shift;
-        lines.push('G0 Z' + fmt(entry), 'G0 X' + fmt(path.radius),
-          'G33 Z' + fmt(end) + ' K' + fmt(p.lead), 'G0 X' + fmt(clear));
+        const entry = face + p.approach + path.start * p.pitch + allowance + path.shift;
+        lines.push('G0 ' + distance(entry), 'G0 ' + radius(path.radius),
+          'G33 ' + distance(end) + ' K' + fmt(p.lead), 'G0 ' + radius(clear));
       }
-      lines.push('G0 Z' + fmt(front));
+      lines.push('G0 ' + distance(front));
     } else {
       const [dx, dy] = touchOffset(type, input);
       const cx = p.x + dx, cy = p.y + dy;
@@ -237,8 +245,8 @@
     return text === '-0' ? '0' : text;
   }
 
-  function generate(type, input, imperial = false) {
-    if (type === 'threadMill' || type === 'threadTurn') return threadCode(type, input, imperial);
+  function generate(type, input, imperial = false, axes) {
+    if (type === 'threadMill' || type === 'threadTurn') return threadCode(type, input, imperial, axes);
     const spec = types[type];
     const comment = '; ' + spec.label;
     if (spec.template) {
