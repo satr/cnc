@@ -17,6 +17,7 @@ Choose a shape and its operation. **Top XY** shows the outline and tool-center p
 | Arc | Center, radius, start angle and signed sweep |
 | Line | Start and end coordinates |
 | Holes | Single, row, circular or four-corner layout, with drill or helical motion |
+| [Thread](#threading) | Internal or external, pitch, starts, hand, diameters and cutter dimensions |
 
 ### XY zero by edge touch
 
@@ -39,6 +40,33 @@ The selection belongs to the current shape until the page reloads. Changing the 
 Select **Turning** for a straight reduction in outside diameter. Specify stock and final diameters, cut length and face Z. The program uses X as a radius and cuts toward negative Z. For example, a 24 mm blank turned to 20 mm with a 0.5 mm radial step takes four passes and ends its last cut at X10.
 
 The example assumes an unobstructed approach. The first move goes to the stock radius plus radial clearance, followed by Z to the face plus the approach gap. Each pass feeds inward, along the length and back out before returning to the approach Z. The output assumes radius mode. It omits mode selection and tool nose compensation. The simulator's [axis mapping](machine-configurations.md) applies to playback only.
+
+### Threading
+
+Choose **Milling → Thread** or **Turning → Thread**. Start with **Internal** for a prepared bore or **External** for a raised boss or bar. Set the largest and smallest diameters from the drawing, including any required allowances. They determine the radial depth, half their difference. Values on first launch illustrate the controls. They do not specify a fit class.
+
+- **Pitch** is the axial spacing of adjacent crests. **Starts** counts independent helices. A three-start thread with a pitch of 0.5 mm advances 1.5 mm per revolution.
+- **Included angle** defaults to 60°. Match it to the actual cutter or insert. Software cannot change the physical edge angle.
+- **Infeed → Both** advances radially. **+Z flank** or **−Z flank** follows the selected wall, shifting the shallower passes and taking most of the cut on the opposite wall. Each approach ends on the same final profile. A full V edge can touch both sides. This operation does not register to an existing thread for repair.
+- The axial section shows an ideal sharp V. Orange lines show intermediate cuts. Tip radius, crest truncation, thread tolerance, helix clearance and tool deflection require separate checks.
+
+#### Thread milling
+
+Enter the thread center, face and clearance under **Position and clearance**. Set **Cutting Ø** across the cutting tips, **Neck Ø** at the widest relieved section entering the work and **Usable reach** from the lowest cutting row to the limiting shoulder. Measure the actual tool. Never substitute shank diameter or overall length.
+
+**M2 × 0.4** and **M3 × 0.5** select pitch only. The first selection clears the sample dimensions. The browser remembers measured dimensions for each selection locally. **Custom** accepts another pitch. A flute count does not establish the number of axial rows. For **Multi-row**, verify that axial spacing equals pitch and use one start. The lowest row follows the entire helix and upper rows retrace it. For multiple starts use a single-row tool.
+
+The generator uses the XY plane with incremental I/J offsets. Clockwise G2 descends for right-hand threads and counterclockwise G3 descends for left-hand threads. Check helical interpolation support, absolute metric coordinates, incremental arc centers, spindle settings and tool-center feed per minute. The path enters radially at the face and exits radially at full depth. Allow relief at the end and check the whole tool envelope. A finish beyond the last full thread may be necessary. The simulator shows the tool center. Thread milling is a standalone operation with its own cutter.
+
+#### Thread turning
+
+Select **Generic controller** in the application. Output targets [LinuxCNC G33](https://linuxcnc.org/docs/stable/html/gcode/g-code.html#gcode:g33) with a spindle encoder, index and at-speed feedback. The DDCS post vocabulary does not enable this operation.
+
+Full programs use their own metric absolute G54 setup, G18, X radius mode G8, fixed speed G97 and the entered RPM. Both hands travel toward negative Z. Right uses M3 and left uses M4. Verify spindle direction, tool orientation, chuck retention and the suitability of reverse rotation. A snippet includes the mode changes and spindle start. The full program also stops the spindle.
+
+Verify a clear first Z move in front of the work, space for each radial move and room for synchronization before the face. Each additional start increases the approach by one pitch. Flank infeed adds axial clearance. Provide an unobstructed runout groove at the endpoint for radial withdrawal, including room for deceleration. Internal work requires a suitable boring bar and clearance inside the bore.
+
+Preview uses lead times RPM for axial speed. It displays the programmed axes without spindle rotation, index waits, acceleration or drive physics. Distinct starts can overlap in the XZ projection. The preview cannot verify spindle synchronization, machine travel, tool clearance or thread fit.
 
 ### Milling options
 

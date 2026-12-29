@@ -23,14 +23,14 @@ Playback can interpolate change along the perpendicular axis during an arc, crea
 
 **G54–G59** select one of six stored work origins. **G53** requests machine coordinates for a move. **G52** applies a local coordinate shift. **G92** changes the coordinates assigned to the current position. **G10** writes stored settings, such as a work offset, depending on its parameters. The preview requires **G54** in the header and uses the supplied coordinates directly. It does not import offset tables from the controller.
 
-**G7/G8** select diameter or radius input for supported lathes. **G15/G16** select Cartesian or polar programming on controllers that implement those codes. **G68/G69** apply or cancel coordinate rotation. These modes are reference entries.
+**G7/G8** select diameter or radius input for supported lathes. **G15/G16** select Cartesian or polar programming on controllers that implement those codes. **G68/G69** apply or cancel coordinate rotation. Playback accepts standalone G8 for radius programming. The other modes here are reference entries.
 
 <a id="spindle"></a>
 ## Spindle speed, start and stop
 
 `S3000` requests 3000 revolutions per minute in fixed-speed mode. **M3** starts clockwise at the requested speed, **M4** starts counterclockwise, and **M5** stops rotation. The default templates place `S3000` on one line and `M3` on the next. The ending template places `M5` before `M30`. In playback these words do not turn a spindle or introduce a spin-up delay. The DDCS post vocabulary includes `S`, `M3` and `M5`. Generic annotations also recognize `M4`.
 
-**G96** selects constant surface speed on supporting lathes. In this mode, `S` requests a surface speed and the controller varies RPM with the cutting diameter. **G97** selects fixed RPM again. **M19** requests a particular spindle orientation. Playback does not model these modes.
+**G96** selects constant surface speed on supporting lathes. In this mode, `S` requests a surface speed and the controller varies RPM with the cutting diameter. **G97** selects fixed RPM again. **M19** requests a particular spindle orientation. Playback accepts standalone G97 for fixed speed. It does not simulate surface speed or orientation.
 
 <a id="tools-and-auxiliaries"></a>
 ## Tools, offsets and auxiliary outputs
@@ -46,7 +46,7 @@ Playback can interpolate change along the perpendicular axis during an arc, crea
 
 **G32/G33** describe spindle-synchronized motion used for threading. **G76** is a multi-pass threading cycle on controllers that support it. **G73** uses short retracts for peck drilling, **G81** performs a basic drill cycle, **G82** adds a dwell, and **G83** performs deep-hole peck drilling. **G74/G84** run left-hand or right-hand tapping in DDCS. **M29** sets up rigid tapping when required by that controller. **G80** cancels a canned cycle on supporting controllers. In DDCS drilling cycles, **G98** returns to the initial level and **G99** returns to the R level.
 
-Playback does not expand these cycles or reference moves. The simulator's Holes primitive writes explicit moves for drilling and helical cutting.
+Playback supports axial LinuxCNC `G33 Z… K…` with G8, G97 and a running spindle at a positive RPM. K is the positive lead in mm per revolution. See [threading assumptions](primitives.md#thread-turning). Other cycles and reference moves are not expanded. The simulator's Holes primitive writes explicit moves for drilling and helical cutting.
 
 <a id="program-flow"></a>
 ## Program flow

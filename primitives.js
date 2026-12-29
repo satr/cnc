@@ -28,7 +28,29 @@
     field('sweep', 'Signed sweep (°)', '90'), field('tolerance', 'Maximum chord error', '0.05')
   ];
   const arcOutput = field('arcOutput', 'Arc output', 'segments', ['segments', 'native XY']);
+  const cutterPitches = {'Custom': null, 'M2 × 0.4': .4, 'M3 × 0.5': .5};
+  const thread = [
+    field('side', 'Thread', 'Internal', ['Internal', 'External']),
+    field('hand', 'Hand', 'Right', ['Right', 'Left']),
+    field('major', 'Major Ø', '10'), field('minor', 'Minor Ø', '8.9'),
+    field('pitch', 'Pitch', '1'), field('starts', 'Starts', '1'),
+    field('length', 'Thread length', '5'), field('angle', 'Included angle (°)', '60'),
+    field('radialStep', 'Max radial infeed', '0.1'),
+    field('flank', 'Infeed', 'Both', ['Both', '+Z flank', '−Z flank'])
+  ];
   const types = {
+    threadMill: {label: 'Thread milling', fields: [
+      field('preset', 'Cutter pitch', 'Custom', Object.keys(cutterPitches)),
+      field('form', 'Cutting rows', 'Single-row', ['Single-row', 'Multi-row']),
+      ...thread, ...xy, field('tool', 'Cutting Ø', '4'), field('neck', 'Neck Ø', '2.5'),
+      field('reach', 'Usable reach', '10'), field('radialGap', 'Outside gap', '1'),
+      ...cut.filter(item => !['depth', 'stepDown'].includes(item.id))
+    ]},
+    threadTurn: {label: 'Thread turning', fields: [
+      ...thread.map(item => item.id === 'side' ? {...item, value: 'External'} : item),
+      field('face', 'Face Z', '0'), field('rpm', 'Spindle RPM', '100'),
+      field('approach', 'Entry gap', '3'), field('radialGap', 'Radial clearance', '0.5')
+    ]},
     start: {label: 'Program start', template: 'G21\nG90\nG54\nS3000\nM3'},
     end: {label: 'Program end', template: 'M5\nM30'},
     turning: {label: 'Outside turning', fields: [
@@ -96,7 +118,125 @@
     return value;
   }
 
+  // Positive axial offsets move the tool toward +Z. Both hands travel toward -Z.
+  function threadPlan(type, input) {
+    if (type !== 'threadMill' && type !== 'threadTurn') throw new Error('Choose a threading operation.');
+    const mill = type === 'threadMill';
+    const values = {};
+    for (const {id, label, value, options} of types[type].fields) {
+      const measured = mill && values.preset !== 'Custom' && ['tool', 'neck', 'reach'].includes(id);
+      const raw = input[id] ?? (measured ? '' : value);
+      if (mill && id === 'radialGap' && values.side === 'Internal') continue;
+      const n = options ? raw : decimal(raw);
+      if (options ? !options.includes(n) : !Number.isFinite(n) || Math.abs(n) > 1e5 ||
+          (!['x', 'y', 'surface', 'face', 'clearance'].includes(id) && n < 0.0001)) {
+        throw new Error('Check ' + label + '.');
+      }
+      values[id] = n;
+    }
+    const {major, minor, pitch, starts, angle, flank, radialStep, hand, side, length} = values;
+    if (!Number.isInteger(starts) || starts > 128) throw new Error('Choose 1 to 128 whole starts.');
+    if (angle >= 180 || angle < 1) throw new Error('Use an included angle of at least 1° and less than 180°.');
+    const depth = (major - minor) / 2;
+    if (depth < .0001) throw new Error('Major diameter must exceed minor diameter.');
+    const slope = Math.tan(angle * Math.PI / 360);
+    if (2 * depth * slope > pitch + 1e-9) throw new Error('V grooves overlap. Check pitch, angle and diameters.');
+    const internal = side === 'Internal';
+    const sign = internal ? 1 : -1;
+    const stock = (internal ? minor : major) / 2;
+    const lead = starts * pitch;
+    if (Math.abs(pitch * 1e6 - Math.round(pitch * 1e6)) > 1e-5) {
+      throw new Error('Pitch supports up to six decimal places.');
+    }
+    const passes = Math.max(1, Math.ceil(depth / radialStep - 1e-9));
+    const turns = length / lead;
+    const count = starts * passes;
+    if (count * (mill ? 6 + Math.ceil(turns * 2) : 5) > 9900 ||
+        (mill && count * turns * Math.max(72, 24 * Math.sqrt(major + values.tool)) > 150000)) {
+      throw new Error('Too many thread moves. Reduce length, starts or passes.');
+    }
+    if (mill) {
+      const {tool, neck, reach, clearance, surface, form, preset} = values;
+      const fixedPitch = cutterPitches[preset];
+      if (fixedPitch && pitch !== fixedPitch) throw new Error('Choose Custom to change the cutter pitch.');
+      if (form === 'Multi-row' && starts !== 1) throw new Error('Use a single-row cutter for multiple starts.');
+      if (internal && minor - tool < .00001) throw new Error('Cutting diameter must fit inside the prepared bore.');
+      if (tool - neck - 2 * depth < .00001) throw new Error('Neck clearance is insufficient for this radial depth.');
+      if (reach <= length || clearance - surface < .000001) throw new Error('Check usable reach and clearance above the face.');
+    } else if (internal && stock - values.radialGap < .000001) {
+      throw new Error('Internal clearance must leave a positive X radius.');
+    }
+    const paths = [];
+    for (let start = 0; start < starts; start++) {
+      for (let pass = 1; pass <= passes; pass++) {
+        const cut = pass === passes ? depth : Math.min(depth, pass * radialStep);
+        const shift = (depth - cut) * slope * {'Both': 0, '+Z flank': 1, '−Z flank': -1}[flank];
+        paths.push({start, pass, radius: stock + sign * cut, shift});
+      }
+    }
+    return {...values, mill, internal, sign, stock, depth, lead, passes, paths, right: hand === 'Right'};
+  }
+
+  function threadCode(type, input) {
+    const p = threadPlan(type, input);
+    const fmt = n => String(Number(n.toFixed(6)));
+    const lines = ['; ' + types[type].label + ' / ' + p.side + ' / ' + p.hand + ' hand',
+      '; Pitch ' + fmt(p.pitch) + ' / lead ' + fmt(p.lead) + ' / starts ' + p.starts +
+      ' / included angle ' + fmt(p.angle) + ' / infeed ' + p.flank];
+    const mark = ({start, pass}) => lines.push('; Start ' + (start + 1) + ' / pass ' + pass);
+    if (!p.mill) {
+      const clear = p.stock - p.sign * p.radialGap;
+      const end = p.face - p.length;
+      // The spindle index is common to all passes. Stagger entry by one pitch per start.
+      const allowance = p.flank === 'Both' ? 0 : p.depth * Math.tan(p.angle * Math.PI / 360);
+      lines.push('; LinuxCNC G33 / indexed spindle / X radius / clear runout required',
+        'G18', 'G8', 'G97', 'S' + fmt(p.rpm), p.right ? 'M3' : 'M4');
+      const front = p.face + p.approach + (p.starts - 1) * p.pitch + 2 * allowance;
+      lines.push('G0 Z' + fmt(front), 'G0 X' + fmt(clear));
+      for (const path of p.paths) {
+        mark(path);
+        const entry = p.face + p.approach + path.start * p.pitch + allowance + path.shift;
+        lines.push('G0 Z' + fmt(entry), 'G0 X' + fmt(path.radius),
+          'G33 Z' + fmt(end) + ' K' + fmt(p.lead), 'G0 X' + fmt(clear));
+      }
+      lines.push('G0 Z' + fmt(front));
+    } else {
+      const [dx, dy] = touchOffset(type, input);
+      const cx = p.x + dx, cy = p.y + dy;
+      const xy = ([x, y]) => ' X' + fmt(x) + ' Y' + fmt(y);
+      const dir = p.right ? -1 : 1;
+      const clear = p.internal ? 0 : p.stock + p.tool / 2 + p.radialGap;
+      const feed = ' F' + fmt(p.feed);
+      lines.push('; XY helix / incremental I J / bottom cutting row at tool Z', 'G17', 'G0 Z' + fmt(p.clearance));
+      for (const path of p.paths) {
+        mark(path);
+        const radius = path.radius - p.sign * p.tool / 2;
+        // Convert the signed axial infeed to helix phase without extending the cut below its end.
+        const phase = 2 * Math.PI * (path.start / p.starts + dir * path.shift / p.lead);
+        const at = (r, a) => [cx + r * Math.cos(a), cy + r * Math.sin(a)];
+        let last = at(radius, phase);
+        lines.push('G0' + xy(at(clear, phase)), 'G1 Z' + fmt(p.surface) + ' F' + fmt(p.plunge),
+          'G1' + xy(last) + feed);
+        // Equal arcs of at most 180 degrees avoid a tiny final arc rounding into a full turn.
+        const arcs = Math.ceil(2 * p.length / p.lead);
+        let angle;
+        for (let i = 1; i <= arcs; i++) {
+          const down = p.length * i / arcs;
+          angle = phase + dir * 2 * Math.PI * down / p.lead;
+          const next = at(radius, angle);
+          if (xy(last) === xy(next)) throw new Error('Thread arc is below output resolution.');
+          lines.push((p.right ? 'G2' : 'G3') + xy(next) + ' Z' + fmt(p.surface - down) +
+            ' I' + fmt(cx - last[0]) + ' J' + fmt(cy - last[1]) + feed);
+          last = next;
+        }
+        lines.push('G1' + xy(at(clear, angle)) + feed, 'G0 Z' + fmt(p.clearance));
+      }
+    }
+    return lines.join('\n');
+  }
+
   function generate(type, input) {
+    if (type === 'threadMill' || type === 'threadTurn') return threadCode(type, input);
     const spec = types[type];
     const comment = '; ' + spec.label;
     if (spec.template) {
@@ -558,7 +698,7 @@
     return source.slice(0, start) + command + '\n' + source.slice(start);
   }
 
-  const primitives = {types, touchOffset, shiftCoordinate, generate, millingSequence, insert, canRampContour, canStayDown, assemble, templateCommands, readTemplateCommands, editTemplateCommand};
+  const primitives = {types, cutterPitches, threadPlan, touchOffset, shiftCoordinate, generate, millingSequence, insert, canRampContour, canStayDown, assemble, templateCommands, readTemplateCommands, editTemplateCommand};
   if (typeof module !== 'undefined') module.exports = primitives;
   else globalThis.DdcsPrimitives = primitives;
 }());

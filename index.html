@@ -9,15 +9,15 @@
       if (localStorage.getItem('cnc-theme') === 'dark') document.documentElement.dataset.theme = 'dark';
     } catch { /* Use the light theme when storage is disabled. */ }
   </script>
-  <link rel="stylesheet" href="style.css?v=projection-controls">
-  <script defer src="model.js?v=spindle-description"></script>
+  <link rel="stylesheet" href="style.css?v=threads">
+  <script defer src="model.js?v=threads"></script>
   <script defer src="view.js?v=path-comparison"></script>
   <script defer src="settings.js"></script>
-  <script defer src="primitives.js?v=sequence"></script>
+  <script defer src="primitives.js?v=threads"></script>
   <script defer src="machine.js?v=machine-profiles"></script>
   <script defer src="physics.js?v=long-physics"></script>
   <script defer src="layouts.js?v=projection-controls"></script>
-  <script defer src="ui.js?v=projection-controls"></script>
+  <script defer src="ui.js?v=threads"></script>
 </head>
 <body>
   <dialog id="use-disclaimer" aria-labelledby="use-disclaimer-title" aria-describedby="use-disclaimer-description">
@@ -60,15 +60,19 @@
               <option value="templates">Program templates</option>
             </select>
           </div>
-          <div id="shapes" aria-label="Milling shape" role="group">
+          <div id="shapes" aria-label="Operation" role="group">
             <button type="button" data-shape="rectangle"><svg viewBox="0 0 32 26"><rect x="3" y="4" width="26" height="18" rx="1"/></svg>Rectangle</button>
             <button type="button" data-shape="circle"><svg viewBox="0 0 32 26"><circle cx="16" cy="13" r="10"/></svg>Circle</button>
             <button type="button" data-shape="arc"><svg viewBox="0 0 32 26"><path d="M5 21A19 19 0 0 1 25 4"/><circle cx="5" cy="21" r="2"/><circle cx="25" cy="4" r="2"/></svg>Arc</button>
             <button type="button" data-shape="line"><svg viewBox="0 0 32 26"><path d="M6 20L26 6"/><circle cx="5" cy="21" r="2"/><circle cx="27" cy="5" r="2"/></svg>Line</button>
             <button type="button" data-shape="holes"><svg viewBox="0 0 32 26"><circle cx="8" cy="6" r="3"/><circle cx="24" cy="6" r="3"/><circle cx="8" cy="20" r="3"/><circle cx="24" cy="20" r="3"/></svg>Holes</button>
+            <button type="button" data-shape="threadMill"><svg viewBox="0 0 32 26"><path d="M3 19L7 7L11 19L15 7L19 19L23 7L27 19H30"/></svg>Thread</button>
+            <button type="button" data-shape="turning" hidden><svg viewBox="0 0 32 26"><path d="M2 4H12V8H30V18H12V22H2Z"/></svg>Outside turning</button>
+            <button type="button" data-shape="threadTurn" hidden><svg viewBox="0 0 32 26"><path d="M3 19L7 7L11 19L15 7L19 19L23 7L27 19H30"/></svg>Thread</button>
           </div>
           <select id="primitive-type" aria-label="Program template" hidden></select>
           <p id="turning-note" hidden>Outside turning · X is the radius in mm. The cut runs from the face toward −Z. Assumes a clear approach from outside the stock.</p>
+          <p id="thread-note" hidden></p>
           <div id="primitive-fields"></div>
           <details id="touch-panel" class="fold">
             <summary>XY zero · edge touch <output id="touch-summary">Tool center</output></summary>
@@ -111,6 +115,7 @@
               <text x="348" y="20" text-anchor="end" class="diagram-directions" aria-hidden="true">+X →　+Z ↑</text>
             </svg>
             <svg id="turning-view" hidden viewBox="0 0 360 236" role="img" aria-label="Outside turning path, axial Z and radial X"></svg>
+            <svg id="thread-profile" hidden viewBox="0 0 360 96" role="img"></svg>
             <p id="mark-position"></p>
             <div class="primitive-diagram-key"><span class="legend-command">Cut</span><span class="diagram-rapid">Rapid travel</span><span class="diagram-plunge" id="plunge-key">Plunge</span></div>
             <p id="primitive-diagram-message" role="status"></p>
@@ -141,7 +146,7 @@
             <details class="fold" id="output-options">
               <summary>Program options <output id="output-kind">Full program</output></summary>
               <label><input id="primitive-as-program" type="checkbox" checked> As program</label>
-              <p>Include the start and end templates. Simulate replaces the editor text and supports Undo. Clear this option to insert a snippet at the editor cursor.</p>
+              <p id="template-note">Include the start and end templates. Simulate replaces the editor text and supports Undo. Clear this option to insert a snippet at the editor cursor.</p>
               <label class="file-name">File name <input id="primitive-file-name" type="text" autocomplete="off" spellcheck="false"></label>
               <div class="file-actions">
                 <button id="primitive-save" type="button">Save</button>

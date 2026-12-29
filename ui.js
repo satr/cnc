@@ -776,7 +776,8 @@ function presentPreview(preview, machine, mechanics, plannedTime) {
   updateTool();
   const estimate = result.samples.at(-1).time.toFixed(2);
   byId('program-label').textContent = program.value === program.defaultValue ? 'Example' : '';
-  byId('status').textContent = result.physicsPending ? 'Running experimental physics simulation…' :
+  byId('status').textContent = result.synchronized ? 'G33 · Ideal axis motion only. Spindle index, acceleration and physics omitted.' :
+    result.physicsPending ? 'Running experimental physics simulation…' :
     result.physicsError ? 'Calculated motion available · ' + result.physicsError :
     result.physics ? 'Program loaded · Experimental physics simulation' : machine ? 'Program loaded · Machine timing' : 'Program loaded.';
   if (machine) {
@@ -814,7 +815,7 @@ function preparePreview(source) {
     motionPlanner: machine ? CncMachine.planner(machine) : undefined,
     rapid: DdcsSettings.decimal(byId('rapid').value)
   });
-  return {preview, mechanics, machine, gap, preload};
+  return {preview, mechanics, machine: preview.synchronized ? null : machine, gap, preload};
 }
 
 async function run(event, time, prepared) {
@@ -829,9 +830,15 @@ async function run(event, time, prepared) {
   byId('machine-estimate').textContent = '';
   try {
     const {preview, mechanics, machine, gap, preload} = prepared ?? preparePreview(program.value);
+    if (preview.synchronized && byId('show-physics-path').checked &&
+        !byId('show-programmed-path').checked && !byId('show-calculated-path').checked) {
+      byId('show-programmed-path').checked = true;
+    }
     const physical = machine && byId('machine-mode').value === 'physics';
     const plannedTime = preview.samples.at(-1).time;
-    if (machine || mechanics) preview.calculated = preview.samples;
+    if (machine || mechanics || (preview.synchronized && !byId('show-programmed-path').checked)) {
+      preview.calculated = preview.samples;
+    }
     if (physical) {
       presentPreview({...preview, physicsPending: true}, machine, mechanics, plannedTime);
       displayPreviewAt(time);
@@ -907,7 +914,7 @@ byId('timeline').addEventListener('input', event => scrub(event.target.valueAsNu
 const pathOverlayIds = ['show-programmed-path', 'show-calculated-path', 'show-physics-path'];
 function startPhysicsWhenShownAlone() {
   const [programmed, calculated, physics] = pathOverlayIds.map(id => byId(id).checked);
-  if (!physics || programmed || calculated || result?.physics || result?.physicsPending || !result) return false;
+  if (result?.synchronized || !physics || programmed || calculated || result?.physics || result?.physicsPending || !result) return false;
   byId('machine-mode').value = 'physics';
   byId('machine-enabled').checked = true;
   persist();
@@ -1182,7 +1189,9 @@ byId('preview-operation').addEventListener('click', () => showOperationPreview(t
 
 const processPicker = byId('process');
 const shapeButtons = [...byId('shapes').querySelectorAll('button')];
-let lastMill = 'rectangle';
+const isTurn = type => type === 'turning' || type === 'threadTurn';
+const isThread = type => type === 'threadMill' || type === 'threadTurn';
+let lastMill = 'rectangle', lastTurn = 'turning';
 function choosePrimitive(type) {
   primitiveType.value = type;
   primitiveType.dispatchEvent(new Event('change', {bubbles: true}));
@@ -1191,7 +1200,7 @@ for (const button of shapeButtons) {
   button.addEventListener('click', () => choosePrimitive(button.dataset.shape));
 }
 processPicker.addEventListener('change', () => {
-  choosePrimitive({mill: lastMill, turn: 'turning', templates: 'start'}[processPicker.value]);
+  choosePrimitive({mill: lastMill, turn: lastTurn, templates: 'start'}[processPicker.value]);
 });
 
 const touchReferences = new Map();
@@ -1247,6 +1256,26 @@ function primitiveInput() {
   return Object.fromEntries([...primitiveFields.querySelectorAll('[data-primitive]')].map(control =>
     [control.dataset.primitive, control.type === 'checkbox' ? control.checked : control.value]));
 }
+const threadHelp = {
+  side: 'Internal cuts outward from the prepared minor diameter. External cuts inward from the major diameter.',
+  hand: 'Both hands travel toward −Z. Milling changes orbit direction. Turning changes spindle direction.',
+  preset: 'Choose a pitch or use Custom. Enter the actual cutting diameter separately from the shank diameter.',
+  form: 'Count axial rows, not flutes. Multiple rows require one start and tooth spacing equal to the pitch. Set Z at the lowest row.',
+  major: 'Largest thread diameter, across external crests or internal roots. Enter the required finished dimensions.',
+  minor: 'Smallest diameter, across internal crests or external roots.',
+  pitch: 'Axial distance between adjacent crests in mm. Lead equals pitch multiplied by starts.',
+  starts: 'Number of separate helices, spaced evenly around the axis.',
+  angle: 'Included angle of the actual V cutting profile. Used for the infeed offset and groove width check.',
+  flank: 'Both feeds straight in. Select +Z or −Z to follow that wall and remove most material from the opposite flank. A full V tool can still touch both sides.',
+  radialStep: 'Maximum radial increase in groove depth per pass. The last pass reaches the specified diameter.',
+  tool: 'Actual diameter across cutting tips. Do not enter the shank diameter.',
+  neck: 'Largest relieved neck diameter entering the cut. Allow radial clearance at full depth.',
+  reach: 'Distance from the bottom cutting row to the first shoulder that cannot enter the cut.',
+  approach: 'Clear distance before the face for synchronization. Additional room is needed for phase offsets.',
+  rpm: 'Fixed spindle speed. Axial speed in mm/min is RPM multiplied by lead.',
+  radialGap: 'Radial clearance from the prepared surface for return travel.',
+  feed: 'Programmed tool-center feed in mm/min. Account for the orbit radius when selecting it.'
+};
 const primitiveHelp = {
   stock: 'Diameter of the cylindrical blank in mm.',
   finished: 'Target outside diameter after the last pass, in mm.',
@@ -1333,12 +1362,26 @@ function primitiveDimensions(type, inputs, fields, moves) {
   const x = n('x'), y = n('y');
   const anchor = [x, y];
   const layout = inputs.layout;
-  const isCenter = ['arc', 'circle'].includes(type) || (type === 'holes' && (layout === 'circle' || layout === 'single'));
+  const isCenter = ['arc', 'circle', 'threadMill'].includes(type) || (type === 'holes' && (layout === 'circle' || layout === 'single'));
   const points = [{at: anchor, text: (isCenter ? diagram.dataset.center : type === 'rectangle' ? 'Corner' : diagram.dataset.start) +
     ' ' + diagramNumber(x) + ', ' + diagramNumber(y)}];
   const facing = inputs.mode === 'facing';
   const spans = [];
   let outline = [];
+  const holeOutlines = [];
+  if (type === 'threadMill') {
+    const {major, minor, length, lead} = DdcsPrimitives.threadPlan(type, inputs);
+    const surface = n('surface');
+    const levels = [
+      {z: n('clearance'), text: 'Clear ' + diagramNumber(n('clearance'))},
+      {z: surface, text: 'Face ' + diagramNumber(surface)},
+      {z: surface - length, text: 'End ' + diagramNumber(surface - length)}
+    ];
+    for (const diameter of [major, minor]) holeOutlines.push({at: anchor, radius: diameter / 2});
+    spans.push({from: [x - major / 2, y], to: [x + major / 2, y], shift: [0, 12], text: 'Ø' + major + ' / Ø' + minor});
+    return {points, spans, levels, holeOutlines, outline, depth: length, stepDown: lead,
+      depthLabel: 'Length', stepLabel: 'Lead'};
+  }
   if (type === 'rectangle' || (type === 'holes' && layout === 'corners')) {
     const right = x + n('w'), top = y + n('h');
     if (type === 'rectangle') outline = [anchor, [right, y], [right, top], [x, top], anchor];
@@ -1391,7 +1434,6 @@ function primitiveDimensions(type, inputs, fields, moves) {
     const at = moves.find(move => !move.rapid)?.point.slice(0, 2);
     if (at) cutter = {at, diameter, text: label('tool') + ' ' + diagramNumber(diameter)};
   }
-  const holeOutlines = [];
   if (type === 'holes') {
     const helical = inputs.holeMethod === 'helical';
     const radius = helical ? n('holeDiameter') / 2 : 0;
@@ -1611,7 +1653,7 @@ compact.addEventListener('change', positionDrawing);
 const turningView = byId('turning-view');
 let sideView = false;
 function showDrawing() {
-  const turn = primitiveType.value === 'turning';
+  const turn = isTurn(primitiveType.value);
   for (const [index, id] of ['top-view', 'side-view'].entries()) {
     const active = sideView === Boolean(index);
     byId(id).setAttribute('aria-pressed', String(active));
@@ -1626,17 +1668,24 @@ for (const id of ['top-view', 'side-view']) {
   });
 }
 
-function drawTurning(inputs, moves) {
+function drawTurning(inputs, moves, thread) {
   const n = id => DdcsSettings.decimal(inputs[id]);
-  const stock = n('stock') / 2;
+  const stock = thread ? thread.major / 2 : n('stock') / 2;
   const length = n('length');
-  const scale = Math.min(256 / (length + n('approach')), 146 / (2 * stock + n('radialGap')));
+  const approach = thread ? moves[0].point[2] - thread.face : n('approach');
+  const scale = Math.min(256 / (length + approach), 146 / (2 * stock + n('radialGap')));
   const axis = 126 + n('radialGap') * scale / 2;
-  const face = 176 + (length - n('approach')) * scale / 2;
+  const face = 176 + (length - approach) * scale / 2;
   const left = face - length * scale;
   turningView.replaceChildren();
   svgNode(turningView, 'rect', {class: 'diagram-outline', x: left, y: axis - stock * scale,
     width: length * scale, height: stock * scale * 2});
+  if (thread) {
+    const inner = thread.minor * scale / 2;
+    for (const y of [axis - inner, axis + inner]) {
+      svgNode(turningView, 'path', {class: 'diagram-level', d: 'M' + left + ' ' + y + 'H' + face});
+    }
+  }
   svgNode(turningView, 'path', {class: 'diagram-level', d: 'M22 ' + axis + ' H338'});
   const point = ([x, , z]) => [face + (z - n('face')) * scale, axis - x * scale].join(' ');
   const paths = {rapid: [], cut: []};
@@ -1646,26 +1695,69 @@ function drawTurning(inputs, moves) {
   for (const [kind, steps] of Object.entries(paths)) {
     svgNode(turningView, 'path', {class: 'diagram-' + kind, d: steps.join(' ')});
   }
-  svgNode(turningView, 'text', {x: 12, y: 20, class: 'diagram-label'}, 'Outside turning · X radius');
+  const title = thread ? thread.side + ' · ' + thread.hand + ' hand' : 'Outside turning · X radius';
+  turningView.setAttribute('aria-label', title + ', axial Z and radial X');
+  svgNode(turningView, 'text', {x: 12, y: 20, class: 'diagram-label'}, title);
   svgNode(turningView, 'text', {x: 348, y: 20, class: 'diagram-directions', 'text-anchor': 'end'}, '+Z →  +X ↑');
   svgNode(turningView, 'text', {x: 180, y: 221, class: 'diagram-annotation', 'text-anchor': 'middle'},
+    thread ? 'Ø' + thread.major + ' / Ø' + thread.minor + ' · Lead ' + diagramNumber(thread.lead) + ' mm/rev' :
     'Ø' + n('stock') + ' → Ø' + n('finished') + '   ·   Length ' + length + ' mm');
+}
+
+function drawThreadProfile(plan) {
+  const view = byId('thread-profile');
+  view.replaceChildren();
+  view.removeAttribute('hidden');
+  const label = plan.angle + '° · ' + plan.flank + ' · ' + plan.starts + ' start' + (plan.starts > 1 ? 's' : '');
+  view.setAttribute('aria-label', 'Ideal V profile, ' + label);
+  const scale = Math.min(102 / plan.pitch, 48 / plan.depth);
+  const spacing = plan.pitch * scale;
+  const half = plan.depth * scale * Math.tan(plan.angle * Math.PI / 360);
+  const top = plan.internal ? 80 : 32;
+  const direction = plan.internal ? -1 : 1;
+  const root = top + direction * plan.depth * scale;
+  const text = (x, y, value) => svgNode(view, 'text', {x, y, class: 'diagram-annotation'}, value);
+  text(12, 17, 'Axial section · +Z →');
+  text(188, 17, label);
+  let profile = 'M' + (180 - 1.5 * spacing) + ' ' + top;
+  for (const x of [180 - spacing, 180, 180 + spacing]) {
+    profile += ' H' + (x - half) + ' L' + x + ' ' + root + ' L' + (x + half) + ' ' + top;
+  }
+  svgNode(view, 'path', {class: 'thread-root', d: profile + ' H' + (180 + 1.5 * spacing)});
+  // Show up to twelve intermediate cuts, using the same offsets as the NC.
+  for (let i = 0; i < plan.passes - 1; i += Math.ceil(plan.passes / 12)) {
+    const {radius, shift} = plan.paths[i];
+    const fraction = Math.abs(radius - plan.stock) / plan.depth;
+    const x = 180 + shift * scale;
+    const y = top + fraction * (root - top);
+    const width = half * fraction;
+    svgNode(view, 'path', {class: 'thread-pass', d: 'M' + (x - width) + ' ' + top +
+      ' L' + x + ' ' + y + ' L' + (x + width) + ' ' + top});
+  }
 }
 
 function showCutSummary(type, inputs) {
   const n = id => DdcsSettings.decimal(inputs[id]);
-  const turn = type === 'turning';
+  const turn = isTurn(type);
   const drill = type === 'holes' && inputs.holeMethod === 'drill';
   const [dx, dy] = DdcsPrimitives.touchOffset(type, inputs);
   byId('mark-position').textContent = dx || dy ? 'Mark intersection · ' + byId('touch-summary').textContent : '';
-  const layers = turn ? Math.ceil((n('stock') - n('finished')) / (2 * n('radialStep'))) :
+  const thread = isThread(type) ? DdcsPrimitives.threadPlan(type, inputs) : null;
+  if (thread) drawThreadProfile(thread);
+  const layers = thread ? thread.passes : turn ? Math.ceil((n('stock') - n('finished')) / (2 * n('radialStep'))) :
     Math.ceil(n('depth') / n('stepDown'));
-  const items = [
+  const items = thread ? [
+    ['Lead', diagramNumber(thread.lead) + ' mm/rev'], ['Radial depth', diagramNumber(thread.depth) + ' mm'],
+    ['Starts × passes', thread.starts + ' × ' + layers],
+    [turn ? 'Axial feed' : 'Center feed', diagramNumber(turn ? thread.lead * thread.rpm : thread.feed) + ' mm/min']
+  ] : [
     [turn ? 'Final radius' : 'Final Z', diagramNumber(turn ? n('finished') / 2 : n('surface') - n('depth')) + ' mm'],
     [turn ? 'Passes' : 'Depth steps', layers],
     [drill ? 'Plunge' : 'Feed', n(drill ? 'plunge' : 'feed') + ' mm/min']
   ];
-  if (byId('primitive-as-program').checked) {
+  if (type === 'threadTurn') {
+    items.push(['Spindle', thread.rpm + ' rpm ' + (thread.right ? 'M3' : 'M4')]);
+  } else if (byId('primitive-as-program').checked) {
     const start = primitiveSettings['start-' + byId('command-set').value]?.template ?? DdcsPrimitives.types.start.template;
     const {speed, spindle} = DdcsPrimitives.readTemplateCommands(start, ['speed', 'spindle']);
     const rotation = {M3: 'CW', M4: 'CCW'}[spindle];
@@ -1691,22 +1783,23 @@ function schedulePrimitiveDiagram() {
     if (diagram.hidden) return;
     const inputs = operationInput();
     const message = byId('primitive-diagram-message');
+    byId('thread-profile').setAttribute('hidden', '');
     byId('preview-stats').replaceChildren();
     byId('mark-position').textContent = '';
     try {
       const snippet = DdcsPrimitives.generate(type, inputs);
-      const source = DdcsPrimitives.assemble(snippet);
+      const source = assembleOperation(type, snippet);
       const sourceLines = source.split('\n');
       const {samples} = DdcsModel.simulate(source, {start: [0, 0, 0], rapid: 200, gap: [0, 0, 0], preload: [1, 1, 1]});
       // Discard the assumed approach from the simulator origin to the first XY point.
-      const firstXY = type === 'turning' ? 1 : samples.findIndex(({line}) => /^G0 X/.test(sourceLines[line - 1] || ''));
+      const firstXY = isTurn(type) ? 1 : samples.findIndex(({line}) => /^G0 X/.test(sourceLines[line - 1] || ''));
       const moves = samples.slice(Math.max(firstXY, 0)).map(({command, line}) =>
         ({point: command, rapid: /^G0 /.test(sourceLines[line - 1] || ''),
           positioning: /^G0 X/.test(sourceLines[line - 1] || ''),
           plunge: /^G1 Z/.test(sourceLines[line - 1] || '')}));
       showDrawing();
-      if (type === 'turning') {
-        drawTurning(inputs, moves);
+      if (isTurn(type)) {
+        drawTurning(inputs, moves, type === 'threadTurn' ? DdcsPrimitives.threadPlan(type, inputs) : null);
       } else {
         const dimensions = primitiveDimensions(type, inputs, spec.fields, moves);
         const index = sideView ? 1 : 0;
@@ -1751,7 +1844,9 @@ function updatePrimitiveFields() {
       (type === 'circle' || type === 'rectangle');
     const showRotation = parallel ? values.facingMethod !== 'Zigzag' :
       contour && values.contourMethod !== 'Original';
-    field.hidden = (id === 'retractBetween' && !canLink) || (id === 'contourSide' && type !== 'arc' && values.mode !== 'perimeter') ||
+    if (id === 'pitch') control.readOnly = type === 'threadMill' && values.preset !== 'Custom';
+    field.hidden = (type === 'threadMill' && id === 'radialGap' && values.side === 'Internal') ||
+      (id === 'retractBetween' && !canLink) || (id === 'contourSide' && type !== 'arc' && values.mode !== 'perimeter') ||
       (id === 'facingRotation' && !showRotation) ||
       (id === 'facingMethod' && !parallel) || (id === 'contourMethod' && !contour) ||
       (type === 'line' && !wideLine && ['stepOver', 'width'].includes(id)) || (facingOnly && values.mode !== 'facing') || (id === 'tolerance' && values.mode === 'facing') || (drilling && ['holeDiameter', 'tolerance', 'feed'].includes(id)) || (id === 'stepOver' && eligible) || (id === 'width' && values.mode !== 'perimeter' && !wideLine) ||
@@ -1763,6 +1858,13 @@ function updatePrimitiveFields() {
   if (!byId('touch-panel').hidden) updateTouchReference(primitiveType.value, operationInput());
   schedulePrimitiveDiagram();
 }
+const threadGroups = [
+  {title: 'Shape', ids: ['side', 'hand']},
+  {title: 'Thread · mm', ids: ['preset', 'form', 'pitch', 'starts', 'major', 'minor', 'length', 'angle']},
+  {title: 'Cut · mm', ids: ['radialStep', 'flank', 'tool', 'neck', 'reach', 'rpm']},
+  {title: 'Position and clearance · mm', fold: true, ids: ['x', 'y', 'surface', 'clearance', 'face', 'approach', 'radialGap']},
+  {title: 'Feeds', fold: true, ids: ['feed', 'plunge']}
+];
 const primitiveGroups = [
   {title: 'Shape', ids: ['mode', 'lineMode', 'holeMethod', 'layout', 'contourSide']},
   {title: 'Dimensions · mm', ids: ['x', 'y', 'endX', 'endY', 'w', 'h', 'radius', 'angle', 'sweep', 'count', 'holeDiameter', 'stock', 'finished', 'length', 'face']},
@@ -1891,19 +1993,32 @@ function renderPrimitive() {
   const saved = primitiveSettings[primitiveKey()] || {};
   primitiveFields.replaceChildren();
   const type = primitiveType.value;
-  const turn = type === 'turning';
+  const turn = isTurn(type);
   const milling = !template && !turn;
   if (milling) lastMill = type;
+  if (turn) lastTurn = type;
+  const latheThread = type === 'threadTurn';
+  byId('thread-note').hidden = !isThread(type);
+  byId('thread-note').textContent = latheThread ?
+    'LinuxCNC G33 · X radius, −Z travel. Requires an indexed spindle, clear entry and end relief. Right uses M3, left uses M4. Verify tool orientation. Ideal motion only.' :
+    'Start with a prepared bore or boss. Measure the cutter and neck. Check reach and end relief. Presets set pitch and remember tool dimensions locally.';
+  byId('template-note').textContent = latheThread ?
+    'Uses a dedicated G21 G90 G54 program with G8, G97 and the selected spindle RPM. A snippet includes spindle start and changes modes.' :
+    'Include the start and end templates. Simulate replaces the editor text and supports Undo. Clear this option to insert a snippet at the editor cursor.';
   processPicker.value = template ? 'templates' : turn ? 'turn' : 'mill';
   primitiveType.hidden = !template;
   for (const option of primitiveType.options) option.hidden = !DdcsPrimitives.types[option.value].template;
-  byId('turning-note').hidden = !turn;
+  byId('turning-note').hidden = type !== 'turning';
   byId('plunge-key').hidden = turn;
   byId('preview-operation').textContent = template ? 'Program options' : 'Preview & save';
-  byId('shapes').hidden = !milling;
-  for (const button of shapeButtons) button.setAttribute('aria-pressed', String(type === button.dataset.shape));
+  byId('shapes').hidden = Boolean(template);
+  byId('shapes').classList.toggle('turning', turn);
+  for (const button of shapeButtons) {
+    button.hidden = isTurn(button.dataset.shape) !== turn;
+    button.setAttribute('aria-pressed', String(type === button.dataset.shape));
+  }
   byId('touch-panel').hidden = !milling;
-  byId('sequence').hidden = !milling;
+  byId('sequence').hidden = !milling || isThread(type);
   if (editingStep?.type !== type) editingStep = undefined;
   renderSequence();
   touchX.value = touchReferences.get(type)?.touchX ?? 'center';
@@ -1947,12 +2062,13 @@ function renderPrimitive() {
     }
     if (control.type !== 'checkbox') control.value = saved[id] ?? value;
     field.append(wrapper);
-    if (primitiveHelp[id] || id === 'x' || id === 'y') {
-      field.append(makeInfo(label, primitiveHelp[id] || '', id === 'arcOutput' ? 'arcs' : undefined));
+    const help = (isThread(type) && threadHelp[id]) || primitiveHelp[id];
+    if (help || id === 'x' || id === 'y') {
+      field.append(makeInfo(label, help || '', id === 'arcOutput' ? 'arcs' : undefined));
     }
     controls.set(id, field);
   }
-  for (const {title, ids, fold} of primitiveGroups) {
+  for (const {title, ids, fold} of (isThread(type) ? threadGroups : primitiveGroups)) {
     const members = ids.filter(id => controls.has(id));
     if (!members.length) continue;
     const group = document.createElement(fold ? 'details' : 'fieldset');
@@ -1986,6 +2102,18 @@ byId('command-set').addEventListener('change', updateCommandSet);
 primitiveType.addEventListener('change', () => { renderPrimitive(); persist(); });
 for (const event of ['input', 'change']) {
   primitiveFields.addEventListener(event, ({target}) => {
+    if (target.dataset.primitive === 'preset') {
+      if (event !== 'change') return;
+      const previous = primitiveSettings.threadMill ?? {};
+      const cutters = previous.cutters ?? {};
+      const field = id => primitiveFields.querySelector('[data-primitive=' + id + ']');
+      const dimensions = ['tool', 'neck', 'reach', 'form', 'pitch'];
+      cutters[previous.preset ?? 'Custom'] = Object.fromEntries(dimensions.map(id => [id, field(id).value]));
+      primitiveSettings.threadMill = {...previous, cutters};
+      const next = cutters[target.value];
+      for (const id of dimensions) field(id).value = next?.[id] ?? (id === 'form' ? 'Single-row' : '');
+      field('pitch').value = DdcsPrimitives.cutterPitches[target.value] ?? next?.pitch ?? '1';
+    }
     if (target.dataset.primitive) rememberPrimitive();
   });
 }
@@ -2006,6 +2134,11 @@ function primitiveBaseName() {
   return DdcsPrimitives.types[primitiveType.value].label.toLowerCase().replaceAll(' ', '-');
 }
 
+function assembleOperation(type, snippet, start, end) {
+  return type === 'threadTurn' ? DdcsPrimitives.assemble(snippet, 'G21\nG90\nG54') :
+    DdcsPrimitives.assemble(snippet, start, end);
+}
+
 function generatedPrimitive() {
   const type = primitiveType.value;
   const profile = byId('command-set').value;
@@ -2015,7 +2148,10 @@ function generatedPrimitive() {
   const snippet = asProgram && isTemplate ? '' : DdcsPrimitives.generate(type, input);
   const start = type === 'start' ? input.template : primitiveSettings['start-' + profile]?.template;
   const end = type === 'end' ? input.template : primitiveSettings['end-' + profile]?.template;
-  const text = asProgram ? DdcsPrimitives.assemble(snippet, start, end) : snippet;
+  if (type === 'threadTurn' && profile === 'ddcs') {
+    throw new Error('LinuxCNC threading requires Generic controller. DDCS threading is not implemented.');
+  }
+  const text = asProgram ? assembleOperation(type, snippet, start, end) : snippet;
   DdcsModel.validateCommands(text, profile === 'ddcs');
   return {type, text, asProgram};
 }
@@ -2024,7 +2160,7 @@ function chooseCutView(type) {
   if (DdcsPrimitives.types[type].template) return;
   const profile = configuration.profiles[configuration.type];
   const map = profile.input === 'cam' ? CncLayouts.programAxes(configuration.type, profile).map : [0, 1, 2];
-  const hiddenAxis = map[type === 'turning' ? 1 : 2];
+  const hiddenAxis = map[isTurn(type) ? 1 : 2];
   const view = ['right', 'front', 'top'][hiddenAxis];
   const index = panels.findIndex(panel => panel.select.value === view);
   if (index >= 0) activeView = index;

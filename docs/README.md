@@ -7,6 +7,7 @@
 | Download, install or run offline | [Installation](en/installation.md) |
 | Open, edit, play and save an NC program | [Using the simulator](en/using-the-simulator.md) |
 | Generate milling or turning passes and set XY zero | [NC primitives](en/primitives.md) |
+| Generate internal or external threads on a mill or lathe | [Threading](en/primitives.md#threading) |
 | Save a machine profile or estimate physical drive timing | [Machine model](en/machine-model.md) |
 | Choose milling and turning axis mappings | [Machine configurations](en/machine-configurations.md) |
 | Look up a command or check whether it can be previewed | [G-code quick reference](en/g-code.md) |

@@ -116,6 +116,7 @@
     const planes = {G17: [0, 1, 2], G18: [2, 0, 1], G19: [1, 2, 0]};
     let plane;
     let rpm = 0;
+    let running = false, radiusMode = false, fixedSpeed = false;
     return lines.slice(firstMotion, endProgram).flatMap(({text, line}) => {
       if (Object.hasOwn(planes, text)) {
         plane = planes[text];
@@ -126,11 +127,16 @@
         rpm = Number(text.slice(1));
         return [];
       }
-      if (text === 'M5') return [];
+      if (text === 'M5') { running = false; return []; }
+      if (text === 'G8') { radiusMode = true; return []; }
+      if (text === 'G97') { fixedSpeed = true; return []; }
       if ((code === 'M3' || code === 'M4') && words.length === 1 && /^S\d+(?:\.\d*)?$/.test(words[0])) {
         rpm = Number(words.pop().slice(1));
       }
-      if ((code === 'M3' || code === 'M4') && !words.length && Number.isFinite(rpm) && rpm > 0) return [];
+      if ((code === 'M3' || code === 'M4') && !words.length && Number.isFinite(rpm) && rpm > 0) {
+        running = true;
+        return [];
+      }
       if (code === 'G4' && words.length === 1 && /^P\d+(?:\.\d*)?$/.test(words[0])) {
         const duration = Number(words[0].slice(1)) / 1000;
         if (!Number.isFinite(time + duration)) throw new Error('Dwell outside numeric range at line ' + line + '.');
@@ -143,6 +149,8 @@
       const end = position.slice();
       const seen = new Set();
       let feed = rapid;
+      const sync = code === 'G33';
+      let lead;
       for (const word of words) {
         const match = coordinate.exec(word);
         if (!match || seen.has(match[1]) || !Number.isFinite(Number(match[2]))) {
@@ -150,12 +158,19 @@
         }
         seen.add(match[1]);
         if (match[1] === 'F') feed = Number(match[2]);
+        else if (sync && match[1] === 'K') lead = Number(match[2]);
         else if ('IJK'.includes(match[1])) {
           if (!arc) throw new Error('Arc center word outside an arc at line ' + line + '.');
           centerOffset['IJK'.indexOf(match[1])] = Number(match[2]);
         } else end[axes.indexOf(match[1])] = Number(match[2]);
       }
-      if ((code !== 'G0' && code !== 'G1' && !arc) || (code !== 'G0') !== seen.has('F') ||
+      if (sync) {
+        if (!radiusMode || !fixedSpeed || !running || !seen.has('Z') || seen.size !== 2 ||
+            !(lead > 0) || !(rpm > 0) || !Number.isFinite(lead * rpm) || position[2] === end[2]) {
+          throw new Error('Expected G8, G97, running spindle and G33 Z… K… with positive lead at line ' + line + '.');
+        }
+        feed = lead * rpm;
+      } else if ((code !== 'G0' && code !== 'G1' && !arc) || (code !== 'G0') !== seen.has('F') ||
           !axes.some(axis => seen.has(axis)) || !(feed > 0)) {
         throw new Error('Unsupported motion or feed at line ' + line + '.');
       }
@@ -194,7 +209,7 @@
         if (!Number.isFinite(duration) || !Number.isFinite(time + duration)) {
           throw new Error('Motion duration outside numeric range at line ' + line + '.');
         }
-        const move = {start: position, end: target, duration, time, line};
+        const move = {start: position, end: target, duration, time, line, sync};
         position = target;
         time += duration;
         return move;
@@ -231,6 +246,7 @@
     } else {
       moves = parseProgram(source, start, rapid);
     }
+    const synchronized = moves.some(move => move.sync);
     const bias = gap.map((value, i) => preload[i] * value / 2);
     const directions = countInitialReversal ? preload.slice() : [0,0,0];
     let table = start.slice();
@@ -241,7 +257,7 @@
     for (const move of moves) {
       const delta = move.end.map((value, i) => value - move.start[i]);
       const origin = table;
-      const timing = move.dwell ? undefined : motionPlanner?.(move, delta);
+      const timing = synchronized || move.dwell ? undefined : motionPlanner?.(move, delta);
       const events = new Set([1, ...(timing?.fractions ?? [])]);
       for (let i = 0; i < axes.length; i++) {
         const sign = Math.sign(delta[i]);
@@ -265,7 +281,7 @@
     }
     const lastMove = moves.at(-1);
     const nominalDuration = lastMove ? lastMove.time + lastMove.duration : 0;
-    return {samples, reversals, maximumError, nominalDuration, endpointError: table.map((value, i) => value - samples.at(-1).command[i])};
+    return {samples, reversals, maximumError, nominalDuration, synchronized, endpointError: table.map((value, i) => value - samples.at(-1).command[i])};
   }
 
   if (typeof module !== 'undefined') module.exports = {simulate, programLines, validateCommands};

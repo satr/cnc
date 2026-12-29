@@ -22,6 +22,6 @@ Start a previewable program with `G21`, `G90`, and `G54` on separate lines in th
 | `G32`, `G33`, `G73`, `G74`, `G76`, `G80`–`G84`, `G98`, `G99`, `M29` | Thread, drill or tap, cancel a cycle, or choose its return level | [Cycles and reference moves](g-code-details.md#cycles-and-reference-moves) |
 | `N`, `%`, `M0`, `M1`, `M2`, `M30`, `M47`, `M98`, `M99` | Number or delimit blocks, stop or end execution, repeat a program, or call and return from a subprogram | [Program flow](g-code-details.md#program-flow) |
 
-Playback supports rapid and feed moves, center-offset arcs, and dwell. It reads spindle setup and stop commands for context. It models no spindle or auxiliary output. Other commands in the table are reference entries unless the linked section explicitly describes playback support.
+Playback supports rapid and feed moves, center-offset arcs, dwell and [axial G33 threading](primitives.md#thread-turning). It reads spindle setup and stop commands for context. It models no spindle or auxiliary output. Other commands in the table are reference entries unless the linked section explicitly describes playback support.
 
 [Documentation index](../README.md)

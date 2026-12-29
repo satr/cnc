@@ -1,0 +1,115 @@
+// SPDX-License-Identifier: Apache-2.0
+const assert = require('node:assert/strict');
+const {test} = require('node:test');
+const {generate, assemble, threadPlan} = require('../primitives');
+const {simulate, validateCommands} = require('../model');
+
+const setup = {start: [0, 0, 0], rapid: 200, gap: [0, 0, 0], preload: [1, 1, 1]};
+const run = code => simulate(assemble(code, 'G21\nG90\nG54'), setup);
+const near = (a, b) => assert.ok(Math.abs(a - b) < 1e-5, a + ' expected ' + b);
+const base = {major: 12, minor: 11, pitch: 1, length: 4.5, radialStep: .2};
+
+test('mill helices reach the correct radius and Z for either hand and surface', () => {
+  for (const side of ['Internal', 'External']) {
+    for (const hand of ['Right', 'Left']) {
+      const code = generate('threadMill', {...base, side, hand, x: 2, y: -3, touchX: 'left', surface: 1});
+      const arcs = code.split('\n').filter(line => /^G[23] /.test(line));
+      assert.equal(arcs.length, 27);
+      assert.ok(arcs.every(line => line.startsWith(hand === 'Right' ? 'G2 ' : 'G3 ')));
+      const {samples} = run(code);
+      const points = samples.filter(s => s.command[2] === -3.5);
+      const [x, y] = points.at(-2).command;
+      near(Math.hypot(x - 4, y + 3), side === 'Internal' ? 4 : 7.5);
+      assert.equal(samples.at(-1).command[2], 5);
+    }
+  }
+});
+
+test('three mill starts are separated by 120 degrees and descend one lead per turn', () => {
+  const code = generate('threadMill', {...base, starts: 3, length: 3, radialStep: .5});
+  const entries = code.split('\n').filter(line => /^G1 X/.test(line)).filter((_, i) => i % 2 === 0);
+  assert.equal(entries.length, 3);
+  entries.forEach((line, i) => {
+    const [, x, y] = /X(\S+) Y(\S+)/.exec(line);
+    near(+x, 4 * Math.cos(i * 2 * Math.PI / 3));
+    near(+y, 4 * Math.sin(i * 2 * Math.PI / 3));
+  });
+  assert.equal(code.match(/^G2 .* Z-3 /gm).length, 3);
+});
+
+test('turning indexes each start by a pitch, retracts and keeps the final radius', () => {
+  for (const side of ['External', 'Internal']) {
+    for (const hand of ['Right', 'Left']) {
+      const code = generate('threadTurn', {...base, side, hand, starts: 3, rpm: 120});
+      assert.ok(code.includes(hand === 'Right' ? 'M3' : 'M4'));
+      assert.doesNotMatch(code, /^G1 /m);
+      assert.throws(() => validateCommands(code, true));
+      validateCommands(code);
+      const lines = code.split('\n');
+      const cuts = lines.flatMap((line, i) => line === 'G33 Z-4.5 K3' ? [i] : []);
+      assert.equal(cuts.length, 9);
+      cuts.forEach((i, j) => {
+        assert.equal(lines[i - 2], 'G0 Z' + (3 + Math.floor(j / 3)));
+        assert.equal(lines[i + 1], side === 'Internal' ? 'G0 X5' : 'G0 X6.5');
+        if (j % 3 === 2) assert.equal(lines[i - 1], side === 'Internal' ? 'G0 X6' : 'G0 X5.5');
+      });
+      const result = run(code);
+      assert.equal(result.synchronized, true);
+      const i = result.samples.findIndex(sample => sample.line === cuts[0] + 5);
+      near(result.samples[i].time - result.samples[i - 1].time, 7.5 / 6);
+    }
+  }
+});
+
+test('both flank directions converge to the same final V at the chosen angle', () => {
+  for (const type of ['threadMill', 'threadTurn']) {
+    for (const [flank, sign] of [['Both', 0], ['+Z flank', 1], ['−Z flank', -1]]) {
+      const p = threadPlan(type, {...base, flank, angle: 90});
+      near(p.paths[0].shift, sign * .3);
+      near(p.paths.at(-1).shift, 0);
+      assert.ok(run(generate(type, {...base, flank, angle: 90})).samples.length);
+    }
+  }
+});
+
+test('reject bad clearance, unsupported tooling, overlapping grooves and excessive work', () => {
+  for (const input of [{starts: 0}, {starts: 1.5}, {hand: 'unknown'}, {minor: 12}, {angle: 180},
+    {pitch: .2}, {form: 'Multi-row', starts: 2}, {tool: 11}, {neck: 3}, {reach: 4.5},
+    {surface: 5}, {preset: 'M2 × 0.4'}, {radialStep: .0001}, {tool: ''}]) {
+    assert.throws(() => generate('threadMill', {...base, ...input}));
+  }
+  assert.throws(() => generate('threadTurn', {...base, side: 'Internal', radialGap: 6}));
+  for (const [preset, pitch] of [['M2 × 0.4', .4], ['M3 × 0.5', .5]]) {
+    const code = generate('threadMill', {...base, preset, pitch, minor: 11.6, tool: 2, neck: 1, reach: 6, form: 'Multi-row'});
+    assert.ok(run(code).samples.length);
+  }
+});
+
+test('G33 playback requires a running fixed-speed spindle, radius mode and axial motion', () => {
+  const prefix = 'G8\nG97\nS120\nM3\n';
+  for (const line of ['G33 Z-1', 'G33 Z-1 K0', 'G33 X1 K1', 'G33 Z-1 K1 F20', 'M5\nG33 Z-1 K1']) {
+    assert.throws(() => run(prefix + line));
+  }
+  for (const word of prefix.trim().split('\n')) {
+    assert.throws(() => run(prefix.replace(word + '\n', '') + 'G33 Z-1 K1'));
+  }
+});
+
+test('indexed flank offsets change Z entry, never the common end or thread lead', () => {
+  for (const [flank, expected] of [['+Z flank', 3.8], ['−Z flank', 3.2]]) {
+    const nc = generate('threadTurn', {...base, flank, angle: 90});
+    const entries = [...nc.matchAll(/^G0 Z(\S+)\nG0 X\S+\nG33 /gm)].map(match => Number(match[1]));
+    near(entries[0], expected);
+    near(entries.at(-1), 3.5);
+    assert.equal(nc.match(/^G33 Z-4.5 K1$/gm).length, 3);
+  }
+});
+
+test('indexed preview bypasses drive timing and preserves a remapped axial feed', () => {
+  const result = simulate(assemble('G8\nG97\nS120\nM3\nG33 Z-6 K1', 'G21\nG90\nG54'), {
+    ...setup, programAxes: {map: [0, 2, 1], signs: [1, 1, -1], turning: true},
+    motionPlanner: () => assert.fail('Unexpected drive model')
+  });
+  assert.equal(result.samples.at(-1).time, 3);
+  assert.deepEqual(result.samples.at(-1).command, [0, 6, 0]);
+});
