@@ -2,7 +2,6 @@
 (function () {
   'use strict';
   const axes = ['X', 'Y', 'Z'];
-  const header = ['G21', 'G90', 'G54'];
   const coordinate = /^([XYZFIJK])([+-]?(?:\d+(?:\.\d+)?|\.\d+))$/;
 
   const ddcsOperations = {
@@ -104,8 +103,10 @@
   function parseProgram(source, start, rapid) {
     const lines = programLines(source)
       .filter(record => record.text.length > 0);
+    const scale = lines[0]?.text === 'G20' ? 25.4 : 1;
+    const header = [scale === 1 ? 'G21' : 'G20', 'G90', 'G54'];
     if (header.some((word, index) => lines[index]?.text !== word) || lines.at(-1)?.text !== 'M30') {
-      throw new Error('Expected G21, G90, G54 and final M30.');
+      throw new Error('Expected G21 or G20, G90, G54 and final M30.');
     }
     let firstMotion = header.length;
     let endProgram = lines.length - 1;
@@ -156,13 +157,15 @@
         if (!match || seen.has(match[1]) || !Number.isFinite(Number(match[2]))) {
           throw new Error('Invalid or repeated word at line ' + line + '.');
         }
+        const distance = Number(match[2]) * scale;
+        if (!Number.isFinite(distance)) throw new Error('Value outside numeric range at line ' + line + '.');
         seen.add(match[1]);
-        if (match[1] === 'F') feed = Number(match[2]);
-        else if (sync && match[1] === 'K') lead = Number(match[2]);
+        if (match[1] === 'F') feed = distance;
+        else if (sync && match[1] === 'K') lead = distance;
         else if ('IJK'.includes(match[1])) {
           if (!arc) throw new Error('Arc center word outside an arc at line ' + line + '.');
-          centerOffset['IJK'.indexOf(match[1])] = Number(match[2]);
-        } else end[axes.indexOf(match[1])] = Number(match[2]);
+          centerOffset['IJK'.indexOf(match[1])] = distance;
+        } else end[axes.indexOf(match[1])] = distance;
       }
       if (sync) {
         if (!radiusMode || !fixedSpeed || !running || !seen.has('Z') || seen.size !== 2 ||

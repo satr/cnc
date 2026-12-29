@@ -9,15 +9,16 @@
       if (localStorage.getItem('cnc-theme') === 'dark') document.documentElement.dataset.theme = 'dark';
     } catch { /* Use the light theme when storage is disabled. */ }
   </script>
-  <link rel="stylesheet" href="style.css?v=threads">
-  <script defer src="model.js?v=threads"></script>
+  <link rel="stylesheet" href="style.css?v=units">
+  <script defer src="units.js?v=units"></script>
+  <script defer src="model.js?v=units"></script>
   <script defer src="view.js?v=path-comparison"></script>
   <script defer src="settings.js"></script>
-  <script defer src="primitives.js?v=threads"></script>
+  <script defer src="primitives.js?v=units"></script>
   <script defer src="machine.js?v=machine-profiles"></script>
   <script defer src="physics.js?v=long-physics"></script>
   <script defer src="layouts.js?v=projection-controls"></script>
-  <script defer src="ui.js?v=threads"></script>
+  <script defer src="ui.js?v=units"></script>
 </head>
 <body>
   <dialog id="use-disclaimer" aria-labelledby="use-disclaimer-title" aria-describedby="use-disclaimer-description">
@@ -41,8 +42,11 @@
         <button id="simulate-mode" type="button" aria-pressed="false">Simulate</button>
       </nav>
       <div class="header-tools">
+        <select id="units" aria-label="Measurement system">
+          <option value="metric">Metric</option><option value="imperial">Imperial</option>
+        </select>
         <button id="theme" type="button" aria-label="Dark theme" aria-pressed="false">Dark</button>
-        <a href="https://github.com/satr/cnc/tree/main/docs">User guide ↗</a>
+        <a aria-label="User guide" href="https://github.com/satr/cnc/tree/main/docs">User guide ↗</a>
       </div>
     </header>
     <form id="settings" novalidate>
@@ -73,6 +77,13 @@
           <select id="primitive-type" aria-label="Program template" hidden></select>
           <p id="turning-note" hidden>Outside turning · X is the radius in mm. The cut runs from the face toward −Z. Assumes a clear approach from outside the stock.</p>
           <p id="thread-note" hidden></p>
+          <div id="thread-standard" class="primitive-group-grid" hidden>
+            <label>Thread system<select id="thread-family"><option>Metric</option><option>Imperial</option><option>Custom</option></select></label>
+            <label>Nominal size<select id="thread-size"></select></label>
+            <label>Standard pitch<select id="thread-pitch"></select></label>
+            <label>Diameters<select id="thread-diameters"><option>Standard</option><option>Custom</option></select></label>
+            <label hidden>Threads per inch<input id="custom-tpi" type="text" inputmode="decimal"></label>
+          </div>
           <div id="primitive-fields"></div>
           <details id="touch-panel" class="fold">
             <summary>XY zero · edge touch <output id="touch-summary">Tool center</output></summary>

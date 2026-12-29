@@ -2,7 +2,7 @@
 
 ## Generate a program
 
-1. Open **Generate** and choose **Milling** or **Turning**. Enter dimensions in millimeters.
+1. Open **Generate** and choose **Milling** or **Turning**. Choose **Metric** for millimeters or **Imperial** for inches.
 2. Review the drawing. On a phone, **Edit** shows the dimensioned drawing above the inputs. Switch between **Top XY** and **Side XZ** for milling. Open **Preview & save** for simulation and export.
 3. Choose **Simulate path** to load the complete program and start at time zero. Press **Play** to watch the movement. **Save As** in Generate exports the current operation with its templates by default.
 
@@ -45,6 +45,12 @@ The example assumes an unobstructed approach. The first move goes to the stock r
 
 Choose **Milling → Thread** or **Turning → Thread**. Start with **Internal** for a prepared bore or **External** for a raised boss or bar. Set the largest and smallest diameters from the drawing, including any required allowances. They determine the radial depth, half their difference. Values on first launch illustrate the controls. They do not specify a fit class.
 
+**Thread system** sets the size table independently of the display units. Choose **Metric**, **Imperial** or **Custom**. Choose a nominal size to load common pitches and the basic diameters. For example, M2 offers 0.4 and 0.25 mm. In the [Unified series](https://reuven.tools/reference/unified-thread-dimensions/), 1/8″ corresponds to #5, with UNC 40 or UNF 44 threads per inch. These are straight machine threads. Pipe threads and Whitworth profiles use different specifications.
+
+Choose **Standard pitch → Custom** to enter a pitch in the current display units. For an inch thread you can also enter **Threads per inch**. Choose **Diameters → Custom** or type into either diameter field to retain your own dimensions. Suggestions under the fields use the selected size, side and pitch. With a custom nominal size, each estimate uses the opposite diameter and the included angle. Choosing **Standard** restores the 60° profile.
+
+The calculation uses the [ISO 724 design diameters](https://standards.iteh.ai/catalog/standards/iso/e95db92c-4080-4105-9dd6-5d42b9923765/iso-724) for metric threads and the [Unified basic profile](https://amesweb.info/Screws/unified-thread-standard.aspx) for UNC and UNF. Custom angles use proportional estimates. Check actual limits, tool profile and allowances against the required fit before using a value. A cutter pitch preset selects tooling separately from the nominal thread size.
+
 - **Pitch** is the axial spacing of adjacent crests. **Starts** counts independent helices. A three-start thread with a pitch of 0.5 mm advances 1.5 mm per revolution.
 - **Included angle** defaults to 60°. Match it to the actual cutter or insert. Software cannot change the physical edge angle.
 - **Infeed → Both** advances radially. **+Z flank** or **−Z flank** follows the selected wall, shifting the shallower passes and taking most of the cut on the opposite wall. Each approach ends on the same final profile. A full V edge can touch both sides. This operation does not register to an existing thread for repair.
@@ -62,7 +68,7 @@ The generator uses the XY plane with incremental I/J offsets. Clockwise G2 desce
 
 Select **Generic controller** in the application. Output targets [LinuxCNC G33](https://linuxcnc.org/docs/stable/html/gcode/g-code.html#gcode:g33) with a spindle encoder, index and at-speed feedback. The DDCS post vocabulary does not enable this operation.
 
-Full programs use their own metric absolute G54 setup, G18, X radius mode G8, fixed speed G97 and the entered RPM. Both hands travel toward negative Z. Right uses M3 and left uses M4. Verify spindle direction, tool orientation, chuck retention and the suitability of reverse rotation. A snippet includes the mode changes and spindle start. The full program also stops the spindle.
+Full programs use their own G20 or G21 absolute G54 setup, G18, X radius mode G8, fixed speed G97 and the entered RPM. Both hands travel toward negative Z. Right uses M3 and left uses M4. Verify spindle direction, tool orientation, chuck retention and the suitability of reverse rotation. A snippet includes the mode changes and spindle start. The full program also stops the spindle.
 
 Verify a clear first Z move in front of the work, space for each radial move and room for synchronization before the face. Each additional start increases the approach by one pitch. Flank infeed adds axial clearance. Provide an unobstructed runout groove at the endpoint for radial withdrawal, including room for deceleration. Internal work requires a suitable boring bar and clearance inside the bore.
 
@@ -70,7 +76,7 @@ Preview uses lead times RPM for axial speed. It displays the programmed axes wit
 
 ### Milling options
 
-For **Arc**, select **native XY** to generate G2/G3 with incremental I/J center offsets in either command set. Select **segments** for G1 moves. Positive sweeps are counterclockwise and negative sweeps are clockwise when viewed from +Z. A native arc with a sweep smaller than 360° needs distinct XY endpoints at the output precision of five decimal places.
+For **Arc**, select **native XY** to generate G2/G3 with incremental I/J center offsets in either command set. Select **segments** for G1 moves. Positive sweeps are counterclockwise and negative sweeps are clockwise when viewed from +Z. A native arc with a sweep smaller than 360° needs distinct XY endpoints at the output precision of the selected unit.
 
 For **Circle**, **native XY** generates two semicircles per ring for planar perimeter and pocket passes. Facing passes and continuous depth ramps use G1.
 
@@ -92,7 +98,7 @@ For a rectangular or circular perimeter or an arc, set **Tool diameter** and **T
 
 **Save As** checks the selected command set and exports the text directly. **Program options** also contains **File name** and **Save** for reusing a writable file. The default extension is `.nc`.
 
-Choose **Program templates** from the process menu to edit the start and end for the selected command set. The built-in example requests clockwise spindle rotation at 3000 rpm and stops the spindle at program end. With a template selected, **As program** combines the start and end without a shape.
+Choose **Program templates** from the process menu to edit the start and end for the selected command set and unit system. Metric and inch templates are saved separately. Check the header, feeds and coordinates before use. The built-in example requests clockwise spindle rotation at 3000 rpm and stops the spindle at program end. With a template selected, **As program** combines the start and end without a shape.
 
 In **Program start** and **Program end**, the command descriptions scroll with the template text. Drag the divider or use its arrow keys to resize the panes. **Common commands**, above the editor, shows the last active occurrence of each setting. Editing an option updates the last occurrence, and clearing its checkbox removes all occurrences of that setting from the template. Comments remain in the text.
 

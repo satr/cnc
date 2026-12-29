@@ -66,6 +66,32 @@ if (!acceptedDisclaimer) {
   disclaimer.showModal();
 }
 const restored = DdcsSettings.load(storage);
+let imperial = restored.units === 'imperial';
+const unit = () => imperial ? 'in' : 'mm';
+const unitCode = () => imperial ? 'G20' : 'G21';
+const unitText = text => imperial ? text.replace(/in mm\b/g, 'in inches').replace(/\bmm\b/g, 'in')
+  .replace('(kg)', '(lb)').replace('(N·m)', '(lbf·in)').replace('(N)', '(lbf)') : text;
+const distance = n => imperial ? n / CncUnits.inch : n;
+const displayNumber = n => CncUnits.format(distance(n), imperial ? 6 : 5);
+const controlValues = new WeakMap();
+
+// Preserve the exact canonical value until the user actually edits a rounded display.
+function setMeasure(control, raw, kind = 'length') {
+  const value = String(raw);
+  control.value = CncUnits.display(value.replace(',', '.'), imperial, kind);
+  controlValues.set(control, {value, shown: control.value, kind});
+}
+function readMeasure(control) {
+  const record = controlValues.get(control);
+  if (!record) return control.value;
+  return record.shown === control.value ? record.value : CncUnits.canonical(control.value, imperial, record.kind);
+}
+function measure(control) {
+  return DdcsSettings.decimal(readMeasure(control));
+}
+const setupControls = [byId('rapid'), byId('grid-step'), ...axisRows.flatMap(row => [row.start, row.gap])];
+const dimensionless = new Set(['angle', 'sweep', 'facingAngle', 'count', 'starts', 'rpm']);
+byId('units').value = imperial ? 'imperial' : 'metric';
 const compact = window.matchMedia('(max-width: 760px)');
 const drawerIds = ['program-panel', 'setup-panel', 'configuration-panel'];
 const machineProfiles = [];
@@ -92,13 +118,13 @@ function showActiveView() {
 function persist() {
   const values = Object.fromEntries(fields.map(id => {
     const control = byId(id);
-    return [id, control.type === 'checkbox' ? control.checked : control.value];
+    return [id, control.type === 'checkbox' ? control.checked : readMeasure(control)];
   }));
   DdcsSettings.store(storage, {
-    values, machineProfiles, machineIndex, configuration, mode: studio.dataset.mode, primitives: primitiveSettings, primitiveType: byId('primitive-type').value, editorWidth: Number(byId('editor-splitter').getAttribute('aria-valuenow')), time: currentTime, activeView, details: byId('reversal-details').open,
+    units: imperial ? 'imperial' : 'metric', values, machineProfiles, machineIndex, configuration, mode: studio.dataset.mode, primitives: primitiveSettings, primitiveType: byId('primitive-type').value, editorWidth: Number(byId('editor-splitter').getAttribute('aria-valuenow')), time: currentTime, activeView, details: byId('reversal-details').open,
     drawers: Object.fromEntries(drawerIds.map(id => [id, byId(id).open])),
     compactDrawers: compact.matches,
-    axes: axisRows.map(({start, gap, preload}) => [start.value, gap.value, preload.value]),
+    axes: axisRows.map(({start, gap, preload}) => [readMeasure(start), readMeasure(gap), preload.value]),
     views: panels.map(({select, yaw, pitch, metricMode, visibleMetricMode}) =>
       [select.value, yaw, pitch, metricMode.value, visibleMetricMode])
   });
@@ -169,7 +195,7 @@ function createPanel(view, index) {
   metricMode.add(new Option('Hide status', 'hidden'));
   const table = document.createElement('table');
   const heading = table.createTHead().insertRow();
-  for (const text of ['Metric', 'X', 'Y', 'Z', '|XYZ|']) {
+  for (const text of ['Value', 'X', 'Y', 'Z', '|XYZ|']) {
     const cell = document.createElement('th');
     cell.scope = 'col';
     cell.textContent = text;
@@ -188,6 +214,7 @@ function createPanel(view, index) {
   const status = document.createElement('div');
   const readings = document.createElement('div');
   readings.append(table, note);
+  readings.className = 'readings';
   status.append(metricMode, readings);
   metrics.append(command, description, status);
   panel.append(controls, canvas, metrics);
@@ -382,9 +409,9 @@ function drawMetrics(panel, readout) {
     ['position', 'velocity', 'acceleration'];
   measures.forEach((measure, row) => {
     panel.values[row].forEach((cell, axis) => {
-      const value = readout[measure][axis];
-      const fixed = (Math.abs(value) < 0.0005 ? 0 : value).toFixed(3);
-      cell.textContent = fixed.length <= 6 ? fixed : value.toExponential(1).replace('e+', 'e');
+      const value = distance(readout[measure][axis]);
+      const fixed = CncUnits.format(value, imperial ? 5 : 3);
+      cell.textContent = fixed.length <= (imperial ? 9 : 6) ? fixed : value.toExponential(1).replace('e+', 'e');
       cell.title = String(value);
     });
   });
@@ -728,10 +755,10 @@ function pause() {
 function updateGrid() {
   if (!result) return;
   const input = byId('grid-step').value.trim();
-  const step = DdcsSettings.decimal(input);
+  const step = measure(byId('grid-step'));
   const valid = Number.isFinite(step) && step > 0;
   grid = DdcsView.gridBounds(worldLow, worldHigh, valid ? step : undefined);
-  const spacing = Number(grid.step.toPrecision(8)) + ' mm';
+  const spacing = displayNumber(grid.step) + ' ' + unit();
   byId('grid-status').textContent = input && !valid ? 'Enter a positive step. Auto: ' + spacing :
     valid && grid.step !== step ? 'Displayed every ' + spacing : spacing;
 }
@@ -751,6 +778,12 @@ function tick(timestamp) {
   seek(Math.min(total, currentTime + elapsed * Number(byId('speed').value)));
   if (currentTime < total) frame = requestAnimationFrame(tick);
   else { pause(); persist(); }
+}
+function refreshErrors() {
+  const count = result.reversals.length;
+  byId('summary').textContent = count + (count === 1 ? ' axis reversal.' : ' axis reversals.') + (result.mechanics ? ' Peak paired position error ' +
+    displayNumber(result.maximumError) + ' ' + unit() + '. Endpoint error (table minus programmed) ' +
+    result.endpointError.map((value, i) => letters[i] + ' ' + displayNumber(value)).join(', ') + ' ' + unit() + '.' : '');
 }
 function presentPreview(preview, machine, mechanics, plannedTime) {
   result = preview;
@@ -784,10 +817,7 @@ function presentPreview(preview, machine, mechanics, plannedTime) {
     byId('machine-estimate').textContent = machine.name + (result.physics ? ' · Drive plan: ' + plannedTime.toFixed(2) + ' s · With 1 s hold: ' : ' · Machine estimate: ') + estimate +
       ' s · Ideal programmed time: ' + result.nominalDuration.toFixed(2) + ' s.';
   }
-  const count = result.reversals.length;
-  byId('summary').textContent = count + (count === 1 ? ' axis reversal.' : ' axis reversals.') + (result.mechanics ? ' Peak paired position error ' +
-    result.maximumError.toFixed(3) + ' mm. Endpoint error (table minus programmed) ' +
-    result.endpointError.map((value, i) => letters[i] + ' ' + value.toFixed(3)).join(', ') + ' mm.' : '');
+  refreshErrors();
   byId('reversals').textContent = result.reversals.map(event =>
     'Line ' + event.line + ' · ' + event.axis + ' · ' + event.time.toFixed(3) + ' s').join('\n');
 }
@@ -803,17 +833,17 @@ function displayPreviewAt(time) {
 function preparePreview(source) {
   const mechanics = byId('mechanics').checked;
   const machine = byId('machine-enabled').checked ? machineProfiles[machineIndex] : null;
-  const gap = axisRows.map(row => mechanics ? DdcsSettings.decimal(row.gap.value) : 0);
+  const gap = axisRows.map(row => mechanics ? measure(row.gap) : 0);
   const preload = axisRows.map(row => Number(row.preload.value));
   const profile = configuration.profiles[configuration.type];
   const preview = DdcsModel.simulate(source, {
-    start: axisRows.map(row => DdcsSettings.decimal(row.start.value)),
+    start: axisRows.map(row => measure(row.start)),
     gap,
     preload,
     countInitialReversal: mechanics,
     programAxes: profile.input === 'cam' ? CncLayouts.programAxes(configuration.type, profile) : undefined,
     motionPlanner: machine ? CncMachine.planner(machine) : undefined,
-    rapid: DdcsSettings.decimal(byId('rapid').value)
+    rapid: measure(byId('rapid'))
   });
   return {preview, mechanics, machine: preview.synchronized ? null : machine, gap, preload};
 }
@@ -1061,16 +1091,23 @@ function showMachineProfile(profile) {
   machineSelect.value = String(machineIndex);
   byId('machine-name').value = profile.name;
   for (const axis of CncMachine.names) {
-    for (const {id} of CncMachine.fields) machineControls[axis][id].value = profile.axes[axis][id];
+    for (const {id} of CncMachine.fields) setMeasure(machineControls[axis][id], profile.axes[axis][id], CncUnits.machineUnits[id] || null);
+  }
+  refreshMachineLabels(profile);
+}
+
+function refreshMachineLabels(profile) {
+  for (const axis of CncMachine.names) {
+    for (const {id, label} of CncMachine.fields) machineControls[axis][id].previousSibling.nodeValue = unitText(label);
     const limits = CncMachine.axisLimits(profile.axes[axis]);
     const heading = machineControls[axis].mass.closest('details').querySelector('summary');
-    heading.textContent = axis + ' axis · ' + Number(limits.acceleration.toPrecision(4)) + ' mm/s² effective';
+    heading.textContent = axis + ' axis · ' + Number(distance(limits.acceleration).toPrecision(4)) + ' ' + unit() + '/s² effective';
   }
 }
 
 function readMachineProfile() {
   const axes = Object.fromEntries(CncMachine.names.map(axis => [axis, Object.fromEntries(
-    CncMachine.fields.map(({id}) => [id, DdcsSettings.decimal(machineControls[axis][id].value)])
+    CncMachine.fields.map(({id}) => [id, measure(machineControls[axis][id])])
   )]));
   return CncMachine.validate({version: 1, name: byId('machine-name').value, axes});
 }
@@ -1235,12 +1272,12 @@ function updateTouchReference(type, input) {
     svgNode(sketch, 'path', {d: 'M74 60h12M80 54v12', class: 'touch-cross'});
     svgNode(sketch, 'text', {x: 117, y: 121}, '+X →');
     svgNode(sketch, 'text', {x: 5, y: 18}, '+Y ↑');
-    const signed = value => (value > 0 ? '+' : '') + Number(value.toFixed(5));
-    const shift = 'X ' + signed(dx) + '   Y ' + signed(dy) + ' mm';
+    const signed = value => (value > 0 ? '+' : '') + displayNumber(value);
+    const shift = 'X ' + signed(dx) + '   Y ' + signed(dy) + ' ' + unit();
     summary.textContent = dx || dy ? shift : 'Tool center';
     info.textContent = dx || dy ?
-      'Mark intersection at ' + shift + ' for Ø' + DdcsSettings.decimal(input.tool) +
-      ' mm. Enter dimensions from the intersection. The shift applies once to this shape, for this session.' :
+      'Mark intersection at ' + shift + ' for Ø' + displayNumber(DdcsSettings.decimal(input.tool)) +
+      ' ' + unit() + '. Enter dimensions from the intersection. The shift applies once to this shape, for this session.' :
       'Use the tool center when the work zero already matches the intersection. Edge touch adds a radius shift to this shape.';
   } catch (error) {
     summary.textContent = 'Check diameter';
@@ -1248,13 +1285,19 @@ function updateTouchReference(type, input) {
   }
 }
 
+function templateKey(type) {
+  return type + '-' + byId('command-set').value + (imperial ? '-inch' : '');
+}
+function defaultTemplate(type) {
+  return DdcsPrimitives.types[type].template.replace(/^G21/, unitCode());
+}
 function primitiveKey() {
   const type = primitiveType.value;
-  return DdcsPrimitives.types[type].template ? type + '-' + byId('command-set').value : type;
+  return DdcsPrimitives.types[type].template ? templateKey(type) : type;
 }
 function primitiveInput() {
   return Object.fromEntries([...primitiveFields.querySelectorAll('[data-primitive]')].map(control =>
-    [control.dataset.primitive, control.type === 'checkbox' ? control.checked : control.value]));
+    [control.dataset.primitive, control.type === 'checkbox' ? control.checked : readMeasure(control)]));
 }
 const threadHelp = {
   side: 'Internal cuts outward from the prepared minor diameter. External cuts inward from the major diameter.',
@@ -1342,7 +1385,7 @@ const diagram = byId('primitive-diagram');
 const diagramViews = [byId('primitive-plan'), byId('primitive-elevation')];
 const svgNamespace = 'http://www.w3.org/2000/svg';
 for (const view of diagramViews) {
-  view.querySelector('text').textContent = 'mm';
+  view.querySelector('text').textContent = unit();
 }
 
 function svgNode(group, tag, attributes, content) {
@@ -1353,12 +1396,12 @@ function svgNode(group, tag, attributes, content) {
   return node;
 }
 
-const diagramNumber = value => String(Number(value.toFixed(3)));
+const diagramNumber = value => CncUnits.format(distance(value), imperial ? 5 : 3);
 
 function primitiveDimensions(type, inputs, fields, moves) {
   const offset = DdcsPrimitives.touchOffset(type, inputs);
   const n = id => DdcsPrimitives.shiftCoordinate(id, DdcsSettings.decimal(inputs[id]), offset);
-  const label = id => fields.find(field => field.id === id).label;
+  const label = id => unitText(fields.find(field => field.id === id).label);
   const x = n('x'), y = n('y');
   const anchor = [x, y];
   const layout = inputs.layout;
@@ -1378,7 +1421,7 @@ function primitiveDimensions(type, inputs, fields, moves) {
       {z: surface - length, text: 'End ' + diagramNumber(surface - length)}
     ];
     for (const diameter of [major, minor]) holeOutlines.push({at: anchor, radius: diameter / 2});
-    spans.push({from: [x - major / 2, y], to: [x + major / 2, y], shift: [0, 12], text: 'Ø' + major + ' / Ø' + minor});
+    spans.push({from: [x - major / 2, y], to: [x + major / 2, y], shift: [0, 12], text: 'Ø' + diagramNumber(major) + ' / Ø' + diagramNumber(minor)});
     return {points, spans, levels, holeOutlines, outline, depth: length, stepDown: lead,
       depthLabel: 'Length', stepLabel: 'Lead'};
   }
@@ -1424,8 +1467,8 @@ function primitiveDimensions(type, inputs, fields, moves) {
       const end = polar(n('radius'), angle + sweep);
       const segments = Math.ceil(Math.abs(sweep) / (Math.PI / 36));
       outline = Array.from({length: segments + 1}, (_, i) => polar(n('radius'), angle + sweep * i / segments));
-      points.push({at: edge, text: label('angle') + ' ' + diagramNumber(n('angle')) + '°'});
-      points.push({at: end, text: diagram.dataset.sweep + ' ' + diagramNumber(n('sweep')) + '°', side: 'right'});
+      points.push({at: edge, text: label('angle') + ' ' + n('angle') + '°'});
+      points.push({at: end, text: diagram.dataset.sweep + ' ' + n('sweep') + '°', side: 'right'});
     }
   }
   let cutter;
@@ -1644,7 +1687,7 @@ function drawPrimitiveView(view, axes, moves, dimensions) {
 
 function positionDrawing() {
   const editing = compact.matches && !byId('primitives-panel').classList.contains('previewing');
-  if (editing) primitiveFields.before(diagram);
+  if (editing) byId('thread-standard').before(diagram);
   else document.querySelector('.preview-column').prepend(diagram);
   schedulePrimitiveDiagram();
 }
@@ -1700,8 +1743,8 @@ function drawTurning(inputs, moves, thread) {
   svgNode(turningView, 'text', {x: 12, y: 20, class: 'diagram-label'}, title);
   svgNode(turningView, 'text', {x: 348, y: 20, class: 'diagram-directions', 'text-anchor': 'end'}, '+Z →  +X ↑');
   svgNode(turningView, 'text', {x: 180, y: 221, class: 'diagram-annotation', 'text-anchor': 'middle'},
-    thread ? 'Ø' + thread.major + ' / Ø' + thread.minor + ' · Lead ' + diagramNumber(thread.lead) + ' mm/rev' :
-    'Ø' + n('stock') + ' → Ø' + n('finished') + '   ·   Length ' + length + ' mm');
+    thread ? 'Ø' + diagramNumber(thread.major) + ' / Ø' + diagramNumber(thread.minor) + ' · Lead ' + diagramNumber(thread.lead) + ' ' + unit() + '/rev' :
+    'Ø' + diagramNumber(n('stock')) + ' → Ø' + diagramNumber(n('finished')) + ' · Length ' + diagramNumber(length) + ' ' + unit());
 }
 
 function drawThreadProfile(plan) {
@@ -1747,18 +1790,18 @@ function showCutSummary(type, inputs) {
   const layers = thread ? thread.passes : turn ? Math.ceil((n('stock') - n('finished')) / (2 * n('radialStep'))) :
     Math.ceil(n('depth') / n('stepDown'));
   const items = thread ? [
-    ['Lead', diagramNumber(thread.lead) + ' mm/rev'], ['Radial depth', diagramNumber(thread.depth) + ' mm'],
+    ['Lead', diagramNumber(thread.lead) + ' ' + unit() + '/rev'], ['Radial depth', diagramNumber(thread.depth) + ' ' + unit()],
     ['Starts × passes', thread.starts + ' × ' + layers],
-    [turn ? 'Axial feed' : 'Center feed', diagramNumber(turn ? thread.lead * thread.rpm : thread.feed) + ' mm/min']
+    [turn ? 'Axial feed' : 'Center feed', diagramNumber(turn ? thread.lead * thread.rpm : thread.feed) + ' ' + unit() + '/min']
   ] : [
-    [turn ? 'Final radius' : 'Final Z', diagramNumber(turn ? n('finished') / 2 : n('surface') - n('depth')) + ' mm'],
+    [turn ? 'Final radius' : 'Final Z', diagramNumber(turn ? n('finished') / 2 : n('surface') - n('depth')) + ' ' + unit()],
     [turn ? 'Passes' : 'Depth steps', layers],
-    [drill ? 'Plunge' : 'Feed', n(drill ? 'plunge' : 'feed') + ' mm/min']
+    [drill ? 'Plunge' : 'Feed', diagramNumber(n(drill ? 'plunge' : 'feed')) + ' ' + unit() + '/min']
   ];
   if (type === 'threadTurn') {
     items.push(['Spindle', thread.rpm + ' rpm ' + (thread.right ? 'M3' : 'M4')]);
   } else if (byId('primitive-as-program').checked) {
-    const start = primitiveSettings['start-' + byId('command-set').value]?.template ?? DdcsPrimitives.types.start.template;
+    const start = primitiveSettings[templateKey('start')]?.template ?? defaultTemplate('start');
     const {speed, spindle} = DdcsPrimitives.readTemplateCommands(start, ['speed', 'spindle']);
     const rotation = {M3: 'CW', M4: 'CCW'}[spindle];
     items.push(['Spindle', rotation && speed ? speed.slice(1) + ' rpm ' + rotation : 'See template']);
@@ -1787,7 +1830,7 @@ function schedulePrimitiveDiagram() {
     byId('preview-stats').replaceChildren();
     byId('mark-position').textContent = '';
     try {
-      const snippet = DdcsPrimitives.generate(type, inputs);
+      const snippet = DdcsPrimitives.generate(type, inputs, imperial);
       const source = assembleOperation(type, snippet);
       const sourceLines = source.split('\n');
       const {samples} = DdcsModel.simulate(source, {start: [0, 0, 0], rapid: 200, gap: [0, 0, 0], preload: [1, 1, 1]});
@@ -1834,7 +1877,7 @@ function updatePrimitiveFields() {
       const label = coordinateLabel(type, values.layout, id);
       field.querySelector('.primitive-label').textContent = label;
       field.querySelector('.info summary').setAttribute('aria-label', 'About ' + label);
-      field.querySelector('.info > span').textContent = coordinateHelp(type, values.layout, id);
+      field.querySelector('.info > span').textContent = unitText(coordinateHelp(type, values.layout, id));
     }
     const drilling = type === 'holes' && values.holeMethod !== 'helical';
     const facingOnly = ['overrunAlong', 'overrunAcross', 'facingAngle'].includes(id);
@@ -1844,7 +1887,6 @@ function updatePrimitiveFields() {
       (type === 'circle' || type === 'rectangle');
     const showRotation = parallel ? values.facingMethod !== 'Zigzag' :
       contour && values.contourMethod !== 'Original';
-    if (id === 'pitch') control.readOnly = type === 'threadMill' && values.preset !== 'Custom';
     field.hidden = (type === 'threadMill' && id === 'radialGap' && values.side === 'Internal') ||
       (id === 'retractBetween' && !canLink) || (id === 'contourSide' && type !== 'arc' && values.mode !== 'perimeter') ||
       (id === 'facingRotation' && !showRotation) ||
@@ -1884,7 +1926,7 @@ const templateOptions = {
 };
 
 const templateHelp = {
-  units: 'G20 interprets dimensions in inches. G21 interprets them in millimeters. The generated shapes use millimeters.',
+  units: 'G20 interprets dimensions in inches. G21 interprets them in millimeters. Choose the same units as the generator. Templates are saved separately for each system.',
   positioning: 'G90 measures each target from the work origin. G91 measures each move from the current position. The generated shapes use absolute coordinates.',
   plane: 'G17 selects XY, G18 selects XZ, and G19 selects YZ for circular interpolation.',
   offset: 'G54–G59 select a stored work coordinate system. Each one can have a different origin on the machine.',
@@ -1988,6 +2030,90 @@ function renderTemplateEditor(template, saved, type, key) {
   refresh();
 }
 
+const threadFamily = byId('thread-family');
+const threadSize = byId('thread-size');
+const threadPitch = byId('thread-pitch');
+const diameterMode = byId('thread-diameters');
+const threadField = id => primitiveFields.querySelector('[data-primitive="' + id + '"]');
+const nominalSize = () => CncUnits.series[threadFamily.value].find(row => row.name === threadSize.value);
+function standardState() {
+  return {family: threadFamily.value, size: threadSize.value, choice: threadPitch.value, diameters: diameterMode.value};
+}
+function fillSizes(selected) {
+  const rows = CncUnits.series[threadFamily.value];
+  threadSize.replaceChildren(...rows.map(row => new Option(row.name)), new Option('Custom'));
+  threadSize.value = rows.some(row => row.name === selected) ? selected : 'Custom';
+  threadSize.disabled = !rows.length;
+}
+function fillPitches(choice) {
+  const row = nominalSize();
+  const options = (row?.pitches ?? []).map((pitch, i) => {
+    const label = row.tpi ? (i ? 'UNF ' : 'UNC ') + row.tpi[i] + ' TPI' : pitch + ' mm';
+    return new Option(label, String(pitch));
+  });
+  threadPitch.replaceChildren(...options, new Option('Custom'));
+  if ([...threadPitch.options].some(option => option.value === choice)) threadPitch.value = choice;
+  threadPitch.disabled = !row;
+}
+function updateDiameters() {
+  const row = nominalSize();
+  const pitch = measure(threadField('pitch'));
+  const angle = measure(threadField('angle'));
+  const delta = CncUnits.diameterDifference(threadFamily.value, threadField('side').value, pitch, angle);
+  const major = threadField('major'), minor = threadField('minor');
+  const automatic = row && diameterMode.value === 'Standard';
+  const nominal = row?.major;
+  const suggestedMinor = (automatic ? nominal : measure(major)) - delta;
+  const suggestedMajor = nominal ?? (measure(minor) + delta);
+  if (automatic) {
+    setMeasure(major, CncUnits.format(nominal));
+    setMeasure(minor, suggestedMinor > 0 ? CncUnits.format(suggestedMinor, 6) : '');
+  }
+  for (const [control, suggestion] of [[major, suggestedMajor], [minor, suggestedMinor]]) {
+    const note = control.parentElement.querySelector('small');
+    note.hidden = Boolean(automatic && threadPitch.value !== 'Custom');
+    const isBasic = row && angle === 60 && threadPitch.value !== 'Custom' &&
+      (control === major || Math.abs(measure(major) - nominal) < 1e-8);
+    const prefix = isBasic ? 'Basic' : 'Estimate';
+    note.textContent = Number.isFinite(suggestion) && suggestion > 0 ?
+      prefix + ' Ø ' + displayNumber(suggestion) + ' ' + unit() : 'Check pitch and diameters';
+  }
+  threadField('pitch').readOnly = threadPitch.value !== 'Custom';
+  const tpi = byId('custom-tpi');
+  tpi.parentElement.hidden = threadPitch.value !== 'Custom' || (threadFamily.value !== 'Imperial' && !imperial);
+  if (document.activeElement !== tpi) tpi.value = pitch > 0 ? CncUnits.format(25.4 / pitch, 6) : '';
+  diameterMode.disabled = !row;
+}
+function restoreStandard(saved) {
+  // Earlier versions stored free-form diameters. Keep them intact.
+  const legacy = saved.major !== undefined && !saved.standard;
+  const state = saved.standard ?? (legacy ? {family: 'Custom', diameters: 'Custom'} :
+    {family: 'Metric', size: 'M10', choice: '1', diameters: 'Standard'});
+  threadFamily.value = Object.hasOwn(CncUnits.series, state.family) ? state.family : 'Custom';
+  fillSizes(state.size);
+  fillPitches(state.choice);
+  diameterMode.value = nominalSize() && state.diameters === 'Standard' ? 'Standard' : 'Custom';
+  if (threadPitch.value !== 'Custom') setMeasure(threadField('pitch'), CncUnits.format(+threadPitch.value, 12));
+  updateDiameters();
+}
+byId('custom-tpi').addEventListener('input', ({target}) => {
+  const count = DdcsSettings.decimal(target.value);
+  setMeasure(threadField('pitch'), count > 0 ? CncUnits.format(25.4 / count, 12) : '');
+  rememberPrimitive();
+});
+byId('thread-standard').addEventListener('change', ({target}) => {
+  if (target === byId('custom-tpi')) return;
+  if (target === threadFamily) fillSizes(threadFamily.value === 'Metric' ? 'M10' : '1/4″');
+  if (target === threadFamily || target === threadSize) {
+    fillPitches();
+    diameterMode.value = nominalSize() ? 'Standard' : 'Custom';
+    if (nominalSize()) threadField('angle').value = '60';
+  }
+  if (threadPitch.value !== 'Custom') setMeasure(threadField('pitch'), CncUnits.format(+threadPitch.value, 12));
+  if (target === diameterMode && diameterMode.value === 'Standard') threadField('angle').value = '60';
+  rememberPrimitive();
+});
+
 function renderPrimitive() {
   const {template, fields} = DdcsPrimitives.types[primitiveType.value];
   const saved = primitiveSettings[primitiveKey()] || {};
@@ -1998,12 +2124,12 @@ function renderPrimitive() {
   if (milling) lastMill = type;
   if (turn) lastTurn = type;
   const latheThread = type === 'threadTurn';
-  byId('thread-note').hidden = !isThread(type);
+  byId('thread-standard').hidden = byId('thread-note').hidden = !isThread(type);
   byId('thread-note').textContent = latheThread ?
     'LinuxCNC G33 · X radius, −Z travel. Requires an indexed spindle, clear entry and end relief. Right uses M3, left uses M4. Verify tool orientation. Ideal motion only.' :
     'Start with a prepared bore or boss. Measure the cutter and neck. Check reach and end relief. Presets set pitch and remember tool dimensions locally.';
   byId('template-note').textContent = latheThread ?
-    'Uses a dedicated G21 G90 G54 program with G8, G97 and the selected spindle RPM. A snippet includes spindle start and changes modes.' :
+    'Uses a dedicated ' + unitCode() + ' G90 G54 program with G8, G97 and the selected spindle RPM. A snippet includes spindle start and changes modes.' :
     'Include the start and end templates. Simulate replaces the editor text and supports Undo. Clear this option to insert a snippet at the editor cursor.';
   processPicker.value = template ? 'templates' : turn ? 'turn' : 'mill';
   primitiveType.hidden = !template;
@@ -2031,7 +2157,7 @@ function renderPrimitive() {
   clearPrimitiveMessages();
   byId('primitive-file-name').placeholder = primitiveBaseName();
   if (template) {
-    renderTemplateEditor(template, saved, primitiveType.value, primitiveKey());
+    renderTemplateEditor(defaultTemplate(type), saved, primitiveType.value, primitiveKey());
     schedulePrimitiveDiagram();
     return;
   }
@@ -2049,7 +2175,7 @@ function renderPrimitive() {
     } else {
       const caption = document.createElement('span');
       caption.className = 'primitive-label';
-      caption.textContent = id === 'stepDown' ? 'Max depth per pass' : label;
+      caption.textContent = id === 'stepDown' ? 'Max depth per pass' : unitText(label);
       wrapper.append(caption, control);
       if (!options) control.inputMode = 'decimal';
     }
@@ -2060,11 +2186,17 @@ function renderPrimitive() {
         control.add(new Option(name, option));
       }
     }
-    if (control.type !== 'checkbox') control.value = saved[id] ?? value;
+    if (!options && control.type !== 'checkbox' && !dimensionless.has(id)) setMeasure(control, saved[id] ?? value);
+    else if (control.type !== 'checkbox') control.value = saved[id] ?? value;
+    if (id === 'major' || id === 'minor') {
+      const note = document.createElement('small');
+      note.setAttribute('aria-live', 'polite');
+      wrapper.append(note);
+    }
     field.append(wrapper);
     const help = (isThread(type) && threadHelp[id]) || primitiveHelp[id];
     if (help || id === 'x' || id === 'y') {
-      field.append(makeInfo(label, help || '', id === 'arcOutput' ? 'arcs' : undefined));
+      field.append(makeInfo(unitText(label), unitText(help || ''), id === 'arcOutput' ? 'arcs' : undefined));
     }
     controls.set(id, field);
   }
@@ -2074,7 +2206,7 @@ function renderPrimitive() {
     const group = document.createElement(fold ? 'details' : 'fieldset');
     group.className = fold ? 'primitive-group fold' : 'primitive-group';
     const legend = document.createElement(fold ? 'summary' : 'legend');
-    legend.textContent = turn && title === 'Feeds and heights' ? 'Feed rate' : title;
+    legend.textContent = turn && title === 'Feeds and heights' ? 'Feed rate' : unitText(title);
     const grid = document.createElement('div');
     grid.className = 'primitive-group-grid';
     for (const id of members) grid.append(controls.get(id));
@@ -2082,6 +2214,7 @@ function renderPrimitive() {
     if (title === 'Shape') group.classList.add('shape-settings');
     primitiveFields.append(group);
   }
+  if (isThread(type)) restoreStandard(saved);
   updatePrimitiveFields();
 }
 
@@ -2089,7 +2222,10 @@ function rememberPrimitive() {
   clearPrimitiveMessages();
   const retract = primitiveFields.querySelector('[data-primitive="retractBetween"]');
   if (retract && !DdcsPrimitives.canStayDown(primitiveType.value, primitiveInput())) retract.checked = true;
-  primitiveSettings[primitiveKey()] = {...primitiveSettings[primitiveKey()], ...primitiveInput()};
+  const thread = isThread(primitiveType.value);
+  if (thread) updateDiameters();
+  primitiveSettings[primitiveKey()] = {...primitiveSettings[primitiveKey()], ...primitiveInput(),
+    ...(thread ? {standard: standardState()} : {})};
   updatePrimitiveFields();
   persist();
 }
@@ -2102,17 +2238,25 @@ byId('command-set').addEventListener('change', updateCommandSet);
 primitiveType.addEventListener('change', () => { renderPrimitive(); persist(); });
 for (const event of ['input', 'change']) {
   primitiveFields.addEventListener(event, ({target}) => {
+    if (['major', 'minor', 'angle'].includes(target.dataset.primitive) && isThread(primitiveType.value)) {
+      diameterMode.value = 'Custom';
+    }
     if (target.dataset.primitive === 'preset') {
       if (event !== 'change') return;
       const previous = primitiveSettings.threadMill ?? {};
       const cutters = previous.cutters ?? {};
-      const field = id => primitiveFields.querySelector('[data-primitive=' + id + ']');
-      const dimensions = ['tool', 'neck', 'reach', 'form', 'pitch'];
-      cutters[previous.preset ?? 'Custom'] = Object.fromEntries(dimensions.map(id => [id, field(id).value]));
+      const field = threadField;
+      const dimensions = ['tool', 'neck', 'reach', 'form'];
+      cutters[previous.preset ?? 'Custom'] = Object.fromEntries(dimensions.map(id => [id, readMeasure(field(id))]));
       primitiveSettings.threadMill = {...previous, cutters};
       const next = cutters[target.value];
-      for (const id of dimensions) field(id).value = next?.[id] ?? (id === 'form' ? 'Single-row' : '');
-      field('pitch').value = DdcsPrimitives.cutterPitches[target.value] ?? next?.pitch ?? '1';
+      for (const id of ['tool', 'neck', 'reach']) setMeasure(field(id), next?.[id] ?? '');
+      field('form').value = next?.form ?? 'Single-row';
+      const fixed = DdcsPrimitives.cutterPitches[target.value];
+      if (fixed) {
+        fillPitches(nominalSize()?.pitches.includes(fixed) ? String(fixed) : 'Custom');
+        setMeasure(field('pitch'), fixed);
+      }
     }
     if (target.dataset.primitive) rememberPrimitive();
   });
@@ -2127,7 +2271,7 @@ byId('primitive-as-program').addEventListener('change', event => {
 byId('primitive-file-name').addEventListener('input', clearPrimitiveMessages);
 byId('primitive-default').addEventListener('click', () => {
   const source = primitiveFields.querySelector('textarea');
-  source.value = DdcsPrimitives.types[primitiveType.value].template;
+  source.value = defaultTemplate(primitiveType.value);
   source.dispatchEvent(new Event('input', {bubbles: true}));
 });
 function primitiveBaseName() {
@@ -2135,8 +2279,12 @@ function primitiveBaseName() {
 }
 
 function assembleOperation(type, snippet, start, end) {
-  return type === 'threadTurn' ? DdcsPrimitives.assemble(snippet, 'G21\nG90\nG54') :
-    DdcsPrimitives.assemble(snippet, start, end);
+  if (type === 'threadTurn') return DdcsPrimitives.assemble(snippet, unitCode() + '\nG90\nG54');
+  start ??= defaultTemplate('start');
+  if (snippet && DdcsPrimitives.readTemplateCommands(start, ['units']).units !== unitCode()) {
+    throw new Error('Generated moves require ' + unitCode() + ' in the start template.');
+  }
+  return DdcsPrimitives.assemble(snippet, start, end);
 }
 
 function generatedPrimitive() {
@@ -2145,12 +2293,13 @@ function generatedPrimitive() {
   const input = operationInput();
   const asProgram = byId('primitive-as-program').checked;
   const isTemplate = Boolean(DdcsPrimitives.types[type].template);
-  const snippet = asProgram && isTemplate ? '' : DdcsPrimitives.generate(type, input);
-  const start = type === 'start' ? input.template : primitiveSettings['start-' + profile]?.template;
-  const end = type === 'end' ? input.template : primitiveSettings['end-' + profile]?.template;
+  const snippet = asProgram && isTemplate ? '' : DdcsPrimitives.generate(type, input, imperial);
+  const start = type === 'start' ? input.template : primitiveSettings[templateKey('start')]?.template;
+  const end = type === 'end' ? input.template : primitiveSettings[templateKey('end')]?.template;
   if (type === 'threadTurn' && profile === 'ddcs') {
     throw new Error('LinuxCNC threading requires Generic controller. DDCS threading is not implemented.');
   }
+  if (imperial && profile === 'ddcs') throw new Error('The DDCS post vocabulary requires Metric. Choose Generic controller for G20.');
   const text = asProgram ? assembleOperation(type, snippet, start, end) : snippet;
   DdcsModel.validateCommands(text, profile === 'ddcs');
   return {type, text, asProgram};
@@ -2186,8 +2335,8 @@ let editingStep;
 
 function sequenceText(entries) {
   const profile = byId('command-set').value;
-  const text = DdcsPrimitives.assemble(DdcsPrimitives.millingSequence(entries),
-    primitiveSettings['start-' + profile]?.template, primitiveSettings['end-' + profile]?.template);
+  const text = assembleOperation('sequence', DdcsPrimitives.millingSequence(entries, imperial),
+    primitiveSettings[templateKey('start')]?.template, primitiveSettings[templateKey('end')]?.template);
   DdcsModel.validateCommands(text, profile === 'ddcs');
   return text;
 }
@@ -2220,7 +2369,7 @@ function renderSequence() {
     const row = document.createElement('li');
     const {type, input} = step;
     const name = DdcsPrimitives.types[type].label;
-    const label = [name, input.mode || input.layout, 'X' + input.x + ' Y' + input.y, 'Depth ' + input.depth].filter(Boolean).join(' · ');
+    const label = [name, input.mode || input.layout, 'X' + displayNumber(DdcsSettings.decimal(input.x)) + ' Y' + displayNumber(DdcsSettings.decimal(input.y)), 'Depth ' + displayNumber(DdcsSettings.decimal(input.depth)) + ' ' + unit()].filter(Boolean).join(' · ');
     row.textContent = label;
     const buttons = document.createElement('div');
     buttons.className = 'step-actions';
@@ -2292,6 +2441,12 @@ byId('primitive-insert').addEventListener('click', () => {
       return;
     }
     const insertion = DdcsPrimitives.insert(program.value, text, program.selectionStart, type);
+    if (!DdcsPrimitives.types[type].template) {
+      const prefix = insertion.text.slice(0, insertion.caret - text.length - 1);
+      if (DdcsPrimitives.readTemplateCommands(prefix, ['units']).units !== unitCode()) {
+        throw new Error('Set ' + unitCode() + ' before inserting a ' + unit() + ' snippet.');
+      }
+    }
     replaceEditor(insertion.text, insertion.caret);
     byId('program-panel').open = true;
     editorMessage.textContent = 'Inserted ' + DdcsPrimitives.types[type].label.toLowerCase() + '. Load to update the preview.';
@@ -2397,8 +2552,8 @@ async function savePrimitive(asNew) {
 byId('primitive-save').addEventListener('click', () => savePrimitive(false));
 byId('primitive-save-as').addEventListener('click', () => savePrimitive(true));
 byId('export').addEventListener('click', () => {
-  const rows = result.samples.map(({time, line, command, table}) => [time, line, ...command, ...table].join(','));
-  rows.unshift('time_s,line,command_x,command_y,command_z,table_x,table_y,table_z');
+  const rows = result.samples.map(({time, line, command, table}) => [time, line, ...command.map(distance), ...table.map(distance)].join(','));
+  rows.unshift(['time_s', 'line', ...['command', 'table'].flatMap(name => ['x', 'y', 'z'].map(axis => name + '_' + axis + '_' + unit()))].join(','));
   downloadText(rows.join('\n') + '\n', 'ddcs-simulation.csv', 'text/csv');
 });
 const configurationType = byId('configuration-type');
@@ -2553,6 +2708,37 @@ showConfiguration();
 positionDrawing();
 
 restore();
+// Bind only application labels. Never rewrite NC text, uploaded names or user templates.
+const unitLabels = [];
+for (const element of document.querySelectorAll('#turning-note, #setup-panel th, #setup-panel label, #setup-panel .info span, #overlays label, .view-metrics th')) {
+  for (const node of element.childNodes) {
+    if (node.nodeType === Node.TEXT_NODE && /\bmm\b/.test(node.data)) unitLabels.push([node, node.data]);
+  }
+}
+function refreshUnits() {
+  for (const [node, original] of unitLabels) node.data = unitText(original);
+  for (const view of diagramViews) view.querySelector('text').textContent = unit();
+  refreshMachineLabels(machineProfiles[machineIndex]);
+}
+byId('units').addEventListener('change', event => {
+  const inputs = [...setupControls, ...Object.values(machineControls).flatMap(axis => Object.values(axis))];
+  const before = inputs.map(control => [control, readMeasure(control), controlValues.get(control).kind]);
+  const open = [...primitiveFields.querySelectorAll('details.primitive-group')].map(group => group.open);
+  imperial = event.target.value === 'imperial';
+  for (const args of before) setMeasure(...args);
+  refreshUnits();
+  renderPrimitive();
+  primitiveFields.querySelectorAll('details.primitive-group').forEach((group, i) => { group.open = open[i]; });
+  if (result) {
+    refreshErrors();
+    updateGrid();
+    panels.forEach(rebuild);
+    seek(currentTime);
+  }
+  persist();
+});
+for (const control of setupControls) setMeasure(control, control.value);
+refreshUnits();
 if (!restored.configuration && configuration.type !== 'verticalMill') byId('tool-direction').value = 'configuration';
 showWorkspace(restored.mode === 'simulate' ? 'simulate' : 'generate');
 updateEditorWidth(restored.editorWidth ?? Number(restored.values?.['editor-width'] ?? 55));

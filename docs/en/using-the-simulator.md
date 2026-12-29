@@ -2,6 +2,14 @@
 
 Use **Dark** or **Light** in the header to change the theme. The browser remembers the choice when local storage is available.
 
+## Units
+
+Use **Metric** or **Imperial** in the header to change the generator and simulator together. A 25.4 mm move becomes 1 inch. This also converts feeds, start positions, backlash, grid spacing, axis limits, machine loads and motion readouts. Angles, RPM, counts and timing stay the same. CSV coordinate columns carry the selected unit. Saved machine profile files keep their original SI and millimeter schema.
+
+The browser remembers your choice, generator values and simulator settings in local storage when available. Use **Save profile** to keep edits to a machine profile. Switching units preserves the underlying values even when the fields show rounded numbers.
+
+The NC editor keeps the source text intact. Playback interprets a program according to its own G20 or G21 header, including arc offsets, feed rates and axial G33 lead. Switching display units does not convert an opened file. To generate inch output, select **Imperial** and **Generic controller**. The DDCS post vocabulary remains metric.
+
 ## Open, edit and save
 
 Choose **Simulate**. Use **Open NC** or paste the program into the **G-code editor**. After editing, press **Load into simulator** to rebuild the preview. Switch **Line numbers** and **Operations** on as needed. Drag the divider to resize the editor and annotations.

@@ -2,7 +2,7 @@
 
 The editor describes the words below. **Generic controller** recognizes the wider catalog. **DDCS V4.1 Fusion 360 post-processor** checks against the vocabulary of that post. Recognition, controller support, and playback support are separate.
 
-Start a previewable program with `G21`, `G90`, and `G54` on separate lines in that order. End with `M30`. Write NC decimals with a point. Use parentheses for inline comments or a semicolon for a comment through the end of the line.
+Start a previewable program with `G21` (mm) or `G20` (inches), followed by `G90` and `G54` on separate lines in that order. End with `M30`. Write NC decimals with a point. Use parentheses for inline comments or a semicolon for a comment through the end of the line.
 
 | Words | What they do | Details |
 | --- | --- | --- |

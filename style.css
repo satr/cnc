@@ -176,12 +176,14 @@ th .info[open] { display:block; }
 :is(#editor-splitter, .editor-divider)::before { content: ''; width: 4px; height: 2rem; background: var(--blue); border-radius: 2px; }
 .view-metrics { padding: .35rem .65rem .6rem; font-size: .75rem; font-variant-numeric: tabular-nums; }
 .view-metrics p { margin: .15rem 0; height: 1.4em; line-height: 1.4; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
-.view-metrics table { margin: .35rem 0; table-layout: fixed; }
+.view-metrics .readings { overflow-x: auto; }
+.view-metrics table { margin: .35rem 0; table-layout: auto; }
+.view-metrics table :is(td, th) { padding-inline: 2px; font-size: .75rem; }
 .view-metrics thead th:first-child { width: 23%; }
 .view-metrics th:last-child { width: auto; }
 .view-metrics thead th:not(:first-child) { text-align: right; }
 .view-metrics th { overflow-wrap: anywhere; }
-.view-metrics td { text-align: right; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.view-metrics td { text-align: right; white-space: nowrap; }
 .view-metrics select { margin-top: .3rem; }
 .view-metrics small { color: var(--muted); }
 #primitive-fields { display: grid; margin-top: 14px; }
@@ -611,3 +613,19 @@ footer a { color: inherit; }
 #thread-profile { border-top: 1px solid var(--line); }
 #thread-profile .thread-pass { fill: none; stroke: var(--orange); stroke-width: 1.2; }
 #thread-profile .thread-root { fill: none; stroke: var(--accent); stroke-width: 2; }
+#units { font-size: 14px; padding-inline: 8px; color: var(--ink); background: var(--surface); }
+#thread-standard { scroll-margin-top: 68px; margin: 10px 0; gap: 10px; }
+#thread-standard label { display: grid; min-width: 0; gap: .2rem; font-size: 13px; color: var(--muted); }
+#thread-standard :is(select, input) { min-width: 0; width: 100%; color: var(--ink); background: var(--soft); }
+.primitive-field small { color: var(--accent); font-size: 12px; }
+.primitive-field input[readonly] { color: var(--muted); }
+@media (max-width: 540px) {
+  .masthead { gap: 8px; }
+  .header-tools { gap: 5px; }
+  #units { font-size: 13px; padding-inline: 4px; }
+  .masthead .header-tools a { font-size: 0; }
+  .masthead .header-tools a::after { content: '?'; font-size: 16px; padding: 5px; }
+}
+@media (max-width: 359px) {
+  .masthead h1 svg { display: none; }
+}

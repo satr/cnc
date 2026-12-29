@@ -145,9 +145,6 @@
     const sign = internal ? 1 : -1;
     const stock = (internal ? minor : major) / 2;
     const lead = starts * pitch;
-    if (Math.abs(pitch * 1e6 - Math.round(pitch * 1e6)) > 1e-5) {
-      throw new Error('Pitch supports up to six decimal places.');
-    }
     const passes = Math.max(1, Math.ceil(depth / radialStep - 1e-9));
     const turns = length / lead;
     const count = starts * passes;
@@ -177,12 +174,12 @@
     return {...values, mill, internal, sign, stock, depth, lead, passes, paths, right: hand === 'Right'};
   }
 
-  function threadCode(type, input) {
+  function threadCode(type, input, imperial) {
     const p = threadPlan(type, input);
-    const fmt = n => String(Number(n.toFixed(6)));
+    const fmt = n => dimension(n, imperial, 9);
     const lines = ['; ' + types[type].label + ' / ' + p.side + ' / ' + p.hand + ' hand',
-      '; Pitch ' + fmt(p.pitch) + ' / lead ' + fmt(p.lead) + ' / starts ' + p.starts +
-      ' / included angle ' + fmt(p.angle) + ' / infeed ' + p.flank];
+      '; Pitch ' + fmt(p.pitch) + ' / lead ' + fmt(p.lead) + (imperial ? ' in' : ' mm') +
+      ' / starts ' + p.starts + ' / included angle ' + p.angle + ' / infeed ' + p.flank];
     const mark = ({start, pass}) => lines.push('; Start ' + (start + 1) + ' / pass ' + pass);
     if (!p.mill) {
       const clear = p.stock - p.sign * p.radialGap;
@@ -190,7 +187,7 @@
       // The spindle index is common to all passes. Stagger entry by one pitch per start.
       const allowance = p.flank === 'Both' ? 0 : p.depth * Math.tan(p.angle * Math.PI / 360);
       lines.push('; LinuxCNC G33 / indexed spindle / X radius / clear runout required',
-        'G18', 'G8', 'G97', 'S' + fmt(p.rpm), p.right ? 'M3' : 'M4');
+        'G18', 'G8', 'G97', 'S' + p.rpm, p.right ? 'M3' : 'M4');
       const front = p.face + p.approach + (p.starts - 1) * p.pitch + 2 * allowance;
       lines.push('G0 Z' + fmt(front), 'G0 X' + fmt(clear));
       for (const path of p.paths) {
@@ -235,8 +232,13 @@
     return lines.join('\n');
   }
 
-  function generate(type, input) {
-    if (type === 'threadMill' || type === 'threadTurn') return threadCode(type, input);
+  function dimension(value, imperial, digits) {
+    const text = (value / (imperial ? 25.4 : 1)).toFixed(imperial ? 10 : digits).replace(/\.?0+$/, '');
+    return text === '-0' ? '0' : text;
+  }
+
+  function generate(type, input, imperial = false) {
+    if (type === 'threadMill' || type === 'threadTurn') return threadCode(type, input, imperial);
     const spec = types[type];
     const comment = '; ' + spec.label;
     if (spec.template) {
@@ -265,7 +267,8 @@
     function limit(count) {
       if (!Number.isFinite(count) || count > 10000) throw new Error('Too many moves. Increase the step or chord tolerance.');
     }
-    const fmt = value => Number(value.toFixed(5)).toString();
+    const fmt = value => dimension(value, imperial, 5);
+    const unit = imperial ? 'in' : 'mm';
     function block(code, words) {
       limit(lines.length + 1);
       lines.push(code + ' ' + Object.entries(words).map(([axis, value]) => axis + fmt(value)).join(' '));
@@ -284,7 +287,7 @@
       }
       const passes = Math.ceil((blank - target) / step);
       limit(3 + 4 * passes);
-      lines.push('; Outside turning · X radius, Z toward negative, mm');
+      lines.push('; Outside turning · X radius, Z toward negative, ' + unit);
       block('G0', {X: clearance});
       block('G0', {Z: approach});
       for (let pass = 1; pass <= passes; pass++) {
@@ -312,8 +315,8 @@
     const detail = type === 'circle' || type === 'rectangle' ? input.mode || 'perimeter' :
       type === 'holes' ? (input.layout || 'single') + ', ' + (input.holeMethod || 'drill') : '';
     limit(passes);
-    lines.push(comment + (detail ? ' (' + detail + ')' : '') + (rampContour ? ' · continuous contour ramp' : stayDown ? ' · linked depth passes' : '') + ' · absolute XY, mm');
-    if (dx || dy) lines.push('; Mark intersection at X' + fmt(dx) + ' Y' + fmt(dy) + ' mm');
+    lines.push(comment + (detail ? ' (' + detail + ')' : '') + (rampContour ? ' · continuous contour ramp' : stayDown ? ' · linked depth passes' : '') + ' · absolute XY, ' + unit);
+    if (dx || dy) lines.push('; Mark intersection at X' + fmt(dx) + ' Y' + fmt(dy) + ' ' + unit);
     function polar(radius, angle) {
       return [x + radius * Math.cos(angle), y + radius * Math.sin(angle)];
     }
@@ -603,7 +606,7 @@
     return lines.join('\n');
   }
 
-  function millingSequence(operations) {
+  function millingSequence(operations, imperial = false) {
     if (!operations.length) throw new Error('Add a milling operation first.');
     const snippets = [];
     let setup;
@@ -619,7 +622,7 @@
       if (reference.some((value, i) => value !== setup[i])) {
         throw new Error('Use the same tool diameter, XY zero, surface and clearance for every step.');
       }
-      const snippet = generate(type, input);
+      const snippet = generate(type, input, imperial);
       lineCount += snippet.split('\n').length + 2;
       if (lineCount > 10000) throw new Error('Sequence exceeds 10,000 lines. Reduce the number of moves.');
       snippets.push('; Step ' + (index + 1) + '\n' + snippet);

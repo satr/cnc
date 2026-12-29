@@ -5,7 +5,7 @@ Start with the [quick reference](g-code.md). Controller dialects can assign diff
 <a id="linear-motion"></a>
 ## Linear moves, feed and dwell
 
-**G0** moves to a target at the configured rapid rate. **G1** moves along a straight line at the programmed feed. In playback, X, Y and Z are absolute targets. Omitted axes stay at their current coordinates. Write an explicit positive `F` on each feed move and use mm/min. Rapid moves use the simulator's rapid setting. **G4 P…** holds the position. Playback interprets `P` in milliseconds.
+**G0** moves to a target at the configured rapid rate. **G1** moves along a straight line at the programmed feed. In playback, X, Y and Z are absolute targets. Omitted axes stay at their current coordinates. Write an explicit positive `F` on each feed move in the program units per minute. Rapid moves use the simulator's rapid setting. **G4 P…** holds the position. Playback interprets `P` in milliseconds.
 
 **G61** asks a controller to stop exactly at the end of each move. **G64** allows it to blend between moves. **G94** selects feed per minute, and **G95** selects feed per spindle revolution. These mode commands are reference entries. The simulator estimates its own timing.
 
@@ -19,7 +19,7 @@ Playback can interpolate change along the perpendicular axis during an arc, crea
 <a id="coordinates"></a>
 ## Units, coordinate modes and origins
 
-**G20/G21** select inches or millimeters. **G90** treats axis words as positions measured from the current origin. **G91** treats them as distances from the current position. The preview uses metric absolute coordinates.
+**G20/G21** select inches or millimeters. **G90** treats axis words as positions measured from the current origin. **G91** treats them as distances from the current position. The preview reads the units from the first command and uses absolute targets. Split programs that switch units during execution before previewing them.
 
 **G54–G59** select one of six stored work origins. **G53** requests machine coordinates for a move. **G52** applies a local coordinate shift. **G92** changes the coordinates assigned to the current position. **G10** writes stored settings, such as a work offset, depending on its parameters. The preview requires **G54** in the header and uses the supplied coordinates directly. It does not import offset tables from the controller.
 
@@ -46,7 +46,7 @@ Playback can interpolate change along the perpendicular axis during an arc, crea
 
 **G32/G33** describe spindle-synchronized motion used for threading. **G76** is a multi-pass threading cycle on controllers that support it. **G73** uses short retracts for peck drilling, **G81** performs a basic drill cycle, **G82** adds a dwell, and **G83** performs deep-hole peck drilling. **G74/G84** run left-hand or right-hand tapping in DDCS. **M29** sets up rigid tapping when required by that controller. **G80** cancels a canned cycle on supporting controllers. In DDCS drilling cycles, **G98** returns to the initial level and **G99** returns to the R level.
 
-Playback supports axial LinuxCNC `G33 Z… K…` with G8, G97 and a running spindle at a positive RPM. K is the positive lead in mm per revolution. See [threading assumptions](primitives.md#thread-turning). Other cycles and reference moves are not expanded. The simulator's Holes primitive writes explicit moves for drilling and helical cutting.
+Playback supports axial LinuxCNC `G33 Z… K…` with G8, G97 and a running spindle at a positive RPM. K is the positive lead in program units per revolution. See [threading assumptions](primitives.md#thread-turning). Other cycles and reference moves are not expanded. The simulator's Holes primitive writes explicit moves for drilling and helical cutting.
 
 <a id="program-flow"></a>
 ## Program flow
