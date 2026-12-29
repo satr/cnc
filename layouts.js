@@ -67,6 +67,14 @@ const CncLayouts = (() => {
     return {map: programOrder[id].map(index => axes.indexOf(drives[index])), signs, turning};
   }
 
+  // Generated programs use CAM coordinates. Keep the saved input mode for external NC.
+  function previewAxes(id, settings, generatedTurning, override) {
+    const axes = programAxes(id, settings);
+    const cam = generatedTurning === undefined ? settings.input === 'cam' :
+      override ? override === 'cam' : axes.turning === generatedTurning;
+    return cam ? axes : undefined;
+  }
+
   function toolDirection(id, settings) {
     if (id === 'columnLathe' && settings.mount === 'cross') {
       return settings.insertDirection === 'up' ? '+Z' : '-' + settings.axes[1];
@@ -352,7 +360,7 @@ const CncLayouts = (() => {
     return faces.sort((a, b) => a.layer - b.layer || a.order - b.order);
   }
 
-  return {presets, components, mounts, kinematics, programAxes, toolDirection, layouts, modeFor, views, viewNames, fields, maxDimension, dimensions, assembly, project, orbit, orbitPoint, configurationDrawing};
+  return {presets, components, mounts, kinematics, programAxes, previewAxes, toolDirection, layouts, modeFor, views, viewNames, fields, maxDimension, dimensions, assembly, project, orbit, orbitPoint, configurationDrawing};
 })();
 
 if (typeof module !== 'undefined') module.exports = CncLayouts;

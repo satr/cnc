@@ -113,3 +113,26 @@ test('indexed preview bypasses drive timing and preserves a remapped axial feed'
   assert.equal(result.samples.at(-1).time, 3);
   assert.deepEqual(result.samples.at(-1).command, [0, 6, 0]);
 });
+
+test('generated M5 thread follows the selected slides while posted NC keeps its axes', () => {
+  const {kinematics, previewAxes} = require('../layouts');
+  const code = generate('threadTurn', {major: 5, minor: 4.018505, pitch: .8, length: 5, radialStep: .1});
+  assert.match(code, /^G33 Z-5 K0\.8$/m);
+  const source = assemble(code, 'G21\nG90\nG54');
+  const fixed = kinematics('lathe', {mount: 'fixed'});
+  const play = programAxes => simulate(source, {...setup, start: [0, 0, 7], programAxes}).samples;
+  const samples = play(previewAxes('lathe', fixed, true));
+  assert.ok(samples.every(s => s.command[2] === 7));
+  assert.equal(Math.min(...samples.map(s => s.command[1])), -5);
+  assert.equal(fixed.input, 'controller');
+  for (const axes of [previewAxes('lathe', fixed), previewAxes('lathe', fixed, true, 'controller')]) {
+    const posted = play(axes);
+    assert.ok(posted.every(s => s.command[1] === 0));
+    assert.equal(Math.min(...posted.map(s => s.command[2])), -5);
+  }
+  const moving = play(previewAxes('columnLathe', kinematics('columnLathe'), true));
+  assert.ok(moving.every(s => s.command[0] === 0));
+  assert.ok(moving.some(s => s.command[1] > 0 && s.command[2] === -5));
+  const custom = kinematics('lathe', {axes: ['Y', 'X', 'Z'], signs: [1, 1, -1]});
+  assert.ok(play(previewAxes('lathe', custom, true)).some(s => s.command[0] === 5 && s.command[1] > 0));
+});

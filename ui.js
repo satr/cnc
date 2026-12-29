@@ -452,7 +452,7 @@ function draw(panel) {
   if (!panel.fit) return;
   const readout = result.readout(currentTime);
   const line = readout.line;
-  panel.command.textContent = line ? 'Line ' + line + ' · ' + result.sourceLines[line - 1] : 'Ready';
+  panel.command.textContent = line ? (result.cam ? 'CAM line ' : 'Line ') + line + ' · ' + result.sourceLines[line - 1] : 'Ready';
   panel.description.textContent = line ? result.lines[line - 1].description : '';
   panel.command.title = panel.command.textContent;
   panel.description.title = panel.description.textContent;
@@ -591,13 +591,19 @@ const editorUndo = byId('editor-undo');
 const editorRedo = byId('editor-redo');
 const undoStack = [];
 const redoStack = [];
-const editorSnapshot = () => ({text: program.value, start: program.selectionStart, end: program.selectionEnd});
+let generated = null;
+let displayedOrigin = null;
+const editorSnapshot = () => ({generated, text: program.value, start: program.selectionStart, end: program.selectionEnd});
 let editorState = editorSnapshot();
 
 function refreshEditor() {
   previewRequest++;
   pause();
   refreshProgramLines();
+  if (displayedOrigin !== generated) {
+    displayedOrigin = generated;
+    showConfiguration();
+  }
   byId('program-error').hidden = true;
   if (program.value !== previewedSource) byId('program-label').textContent = 'Editor changed · reload to preview';
   else byId('program-label').textContent = program.value === program.defaultValue ? 'Example' : '';
@@ -618,8 +624,9 @@ function recordEdit() {
   refreshEditor();
 }
 
-function replaceEditor(text, caret) {
+function replaceEditor(text, caret, origin = generated) {
   editorState = editorSnapshot();
+  generated = origin;
   program.value = text;
   program.setSelectionRange(caret, caret);
   recordEdit();
@@ -629,6 +636,7 @@ function stepHistory(from, to) {
   const snapshot = from.pop();
   if (!snapshot) return;
   to.push(editorSnapshot());
+  generated = snapshot.generated;
   program.value = snapshot.text;
   program.setSelectionRange(snapshot.start, snapshot.end);
   editorState = editorSnapshot();
@@ -657,7 +665,10 @@ program.addEventListener('keydown', event => {
   if (key === 'y' || event.shiftKey) redoEdit();
   else undoEdit();
 });
-program.addEventListener('input', recordEdit);
+program.addEventListener('input', () => {
+  if (!program.value || (editorState.start === 0 && editorState.end === editorState.text.length)) generated = null;
+  recordEdit();
+});
 
 async function clipboardEdit(action) {
   const {text, start, end} = editorSnapshot();
@@ -665,7 +676,7 @@ async function clipboardEdit(action) {
     if (action === 'paste') {
       const pasted = await navigator.clipboard.readText();
       if (pasted && program.value === text) {
-        replaceEditor(text.slice(0, start) + pasted + text.slice(end), start + pasted.length);
+        replaceEditor(text.slice(0, start) + pasted + text.slice(end), start + pasted.length, start === 0 && end === text.length ? null : generated);
       }
     } else {
       if (start === end && action === 'cut') {
@@ -673,7 +684,7 @@ async function clipboardEdit(action) {
         return;
       }
       await navigator.clipboard.writeText(start === end ? text : text.slice(start, end));
-      if (action === 'cut' && program.value === text) replaceEditor(text.slice(0, start) + text.slice(end), start);
+      if (action === 'cut' && program.value === text) replaceEditor(text.slice(0, start) + text.slice(end), start, start === 0 && end === text.length ? null : generated);
       editorMessage.textContent = action === 'cut' ? 'Selection cut.' : 'Copied to clipboard.';
     }
   } catch {
@@ -684,11 +695,11 @@ for (const action of ['copy', 'paste', 'cut']) {
   byId('editor-' + action).addEventListener('click', () => clipboardEdit(action));
 }
 byId('editor-clear').addEventListener('click', () => {
-  if (program.value && window.confirm('Clear the NC editor?')) replaceEditor('', 0);
+  if (program.value && window.confirm('Clear the NC editor?')) replaceEditor('', 0, null);
 });
 byId('editor-default').addEventListener('click', () => {
   if (program.value !== program.defaultValue && window.confirm('Replace the NC text with the default example?')) {
-    replaceEditor(program.defaultValue, 0);
+    replaceEditor(program.defaultValue, 0, null);
   }
 });
 function refreshProgramAnnotations() {
@@ -790,6 +801,7 @@ function presentPreview(preview, machine, mechanics, plannedTime) {
   result.mechanics = mechanics || Boolean(result.physics);
   result.readout = DdcsView.motionReadout(result.samples, result.mechanics ? 'table' : 'command');
   result.lines = DdcsModel.programLines(program.value);
+  result.cam = Boolean(previewAxes());
   result.sourceLines = program.value.split(/\r?\n/);
   worldLow = [Infinity, Infinity, Infinity];
   worldHigh = [-Infinity, -Infinity, -Infinity];
@@ -830,18 +842,22 @@ function displayPreviewAt(time) {
   panels.forEach(rebuild);
   seek(Number.isFinite(time) ? Math.min(total, Math.max(0, time)) : total);
 }
-function preparePreview(source) {
+function previewAxes(origin = generated) {
+  const {type, profiles} = configuration;
+  return CncLayouts.previewAxes(type, profiles[type], origin ? isTurn(origin.type) : undefined, origin?.inputs[type]);
+}
+
+function preparePreview(source, origin = generated) {
   const mechanics = byId('mechanics').checked;
   const machine = byId('machine-enabled').checked ? machineProfiles[machineIndex] : null;
   const gap = axisRows.map(row => mechanics ? measure(row.gap) : 0);
   const preload = axisRows.map(row => Number(row.preload.value));
-  const profile = configuration.profiles[configuration.type];
   const preview = DdcsModel.simulate(source, {
     start: axisRows.map(row => measure(row.start)),
     gap,
     preload,
     countInitialReversal: mechanics,
-    programAxes: profile.input === 'cam' ? CncLayouts.programAxes(configuration.type, profile) : undefined,
+    programAxes: previewAxes(origin),
     motionPlanner: machine ? CncMachine.planner(machine) : undefined,
     rapid: measure(byId('rapid'))
   });
@@ -1021,6 +1037,7 @@ function selectFile(handle, name, status) {
 }
 async function loadFile(file, handle) {
   program.value = await file.text();
+  generated = null;
   undoStack.length = 0;
   redoStack.length = 0;
   editorState = editorSnapshot();
@@ -2126,7 +2143,7 @@ function renderPrimitive() {
   const latheThread = type === 'threadTurn';
   byId('thread-standard').hidden = byId('thread-note').hidden = !isThread(type);
   byId('thread-note').textContent = latheThread ?
-    'LinuxCNC G33 · X radius, −Z travel. Requires an indexed spindle, clear entry and end relief. Right uses M3, left uses M4. Verify tool orientation. Ideal motion only.' :
+    'LinuxCNC G33 · CAM X radius, −Z travel. Simulation maps these axes to the selected lathe. Requires an indexed spindle, clear entry and end relief. Right uses M3, left uses M4. Verify tool orientation. Ideal motion only.' :
     'Start with a prepared bore or boss. Measure the cutter and neck. Check reach and end relief. Presets set pitch and remember tool dimensions locally.';
   byId('template-note').textContent = latheThread ?
     'Uses a dedicated ' + unitCode() + ' G90 G54 program with G8, G97 and the selected spindle RPM. A snippet includes spindle start and changes modes.' :
@@ -2307,13 +2324,12 @@ function generatedPrimitive() {
 
 function chooseCutView(type) {
   if (DdcsPrimitives.types[type].template) return;
-  const profile = configuration.profiles[configuration.type];
-  const map = profile.input === 'cam' ? CncLayouts.programAxes(configuration.type, profile).map : [0, 1, 2];
+  const map = previewAxes()?.map ?? [0, 1, 2];
   const hiddenAxis = map[isTurn(type) ? 1 : 2];
   const view = ['right', 'front', 'top'][hiddenAxis];
   const index = panels.findIndex(panel => panel.select.value === view);
   if (index >= 0) activeView = index;
-  else if (panels[activeView].select.value !== 'orbit') {
+  else {
     panels[activeView].select.value = view;
     panels[activeView].select.dispatchEvent(new Event('change'));
   }
@@ -2322,9 +2338,10 @@ function chooseCutView(type) {
 
 function loadGeneratedProgram(type, text) {
   const source = text + '\n\n';
-  const prepared = preparePreview(source);
+  const origin = DdcsPrimitives.types[type].template ? null : {type, inputs: {}};
+  const prepared = preparePreview(source, origin);
+  replaceEditor(source, text.length + 1, origin);
   chooseCutView(type);
-  replaceEditor(source, text.length + 1);
   run(undefined, 0, prepared);
   showWorkspace('simulate');
 }
@@ -2425,7 +2442,7 @@ byId('sequence-run').addEventListener('click', () => {
 byId('sequence-save').addEventListener('click', async () => {
   try {
     const text = sequenceText(steps);
-    preparePreview(text);
+    preparePreview(text, {type: steps[0].type, inputs: {}});
     await writeNcFile(text + '\n', undefined, saveName('', 'milling-sequence'),
       message => { sequenceMessage.textContent = message; });
   } catch (error) {
@@ -2631,7 +2648,8 @@ function showConfiguration() {
   const profile = profiles[type];
   const {map, signs, turning} = CncLayouts.programAxes(type, profile);
   configurationType.value = type;
-  configurationInput.value = profile.input;
+  const cam = Boolean(previewAxes());
+  configurationInput.value = cam ? 'cam' : 'controller';
   configurationSpindle.value = profile.spindle;
   configurationMount.value = profile.mount;
   configurationInsert.value = profile.insertDirection;
@@ -2641,34 +2659,39 @@ function showConfiguration() {
     select.value = signs[index];
     select.parentElement.hidden = turning && index === 1;
   });
-  configurationSigns.hidden = profile.input !== 'cam';
+  configurationSigns.hidden = !cam;
   byId('configuration-name').textContent = ' · ' + CncLayouts.presets[type].label;
   const mapping = map.flatMap((axis, index) => turning && index === 1 ? [] :
     [letters[index] + ' → ' + (signs[index] < 0 ? '−' : '+') + letters[axis]]).join(', ');
-  const spindleNote = profile.input === 'cam' && letters[map[2]] !== profile.spindle ?
+  const note = byId('preview-axes');
+  note.hidden = !cam;
+  note.textContent = cam ? 'CAM ' + mapping : '';
+  const spindleNote = cam && letters[map[2]] !== profile.spindle ?
     ' CAM Z maps to ' + letters[map[2]] + ', while the spindle points along ' + profile.spindle + '.' : '';
   const stock = turning ? (type === 'lathe' ? 'Workpiece rotates on the fixed headstock.' :
     'Workpiece rotates on the moving headstock.') : 'Workpiece is mounted on the cross slide.';
   const gang = type === 'columnLathe' ?
     ' Radial feed: ' + profile.axes[1] + '. Axial feed: ' + profile.axes[2] +
     '. Gang tool selection: ' + profile.axes[0] + ' in posted NC.' : '';
-  byId('configuration-map').textContent = (profile.input === 'cam' ?
+  byId('configuration-map').textContent = (cam ?
     'CAM ' + mapping + (turning ? ' (X is radius).' : '.') : 'Program uses controller XYZ directly.') + ' ' + stock + gang + spindleNote;
   drawConfiguration();
 }
-function applyConfiguration() {
+function applyConfiguration(updateView = false) {
   showConfiguration();
+  if (generated && updateView) chooseCutView(generated.type);
   persist();
   run(undefined, currentTime);
 }
 configurationType.addEventListener('change', () => {
   configuration.type = configurationType.value;
   byId('tool-direction').value = 'configuration';
-  applyConfiguration();
+  applyConfiguration(true);
 });
 configurationInput.addEventListener('change', () => {
-  configuration.profiles[configuration.type].input = configurationInput.value;
-  applyConfiguration();
+  if (generated) generated.inputs[configuration.type] = configurationInput.value;
+  else configuration.profiles[configuration.type].input = configurationInput.value;
+  applyConfiguration(true);
 });
 configurationSpindle.addEventListener('change', () => {
   configuration.profiles[configuration.type].spindle = configurationSpindle.value;
@@ -2689,7 +2712,7 @@ componentAxes.forEach((select, index) => select.addEventListener('change', () =>
   const {axes} = configuration.profiles[configuration.type];
   const other = axes.indexOf(select.value);
   [axes[index], axes[other]] = [axes[other], axes[index]];
-  applyConfiguration();
+  applyConfiguration(true);
 }));
 camSigns.forEach((select, index) => select.addEventListener('change', () => {
   configuration.profiles[configuration.type].signs[index] = Number(select.value);
