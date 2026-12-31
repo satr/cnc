@@ -174,27 +174,63 @@
     return {...values, mill, internal, sign, stock, depth, lead, passes, paths, right: hand === 'Right'};
   }
 
-  const axisThreadExportReason = 'Export the NC test program from Generate using a manually entered F.';
+  const axisThreadExportReason = 'Save the executable test NC from Generate.';
   const axisThreadMarker = 'DDCS A-axis thread preview only';
+  const axisThreadFeeds = {
+    infeed: {label: 'Radial infeed (mm/min)', preview: 30},
+    retract: {label: 'Radial retract (mm/min)', preview: 60},
+    axial: {label: 'Y positioning (mm/min)', preview: 60},
+    rotary: {label: 'A positioning (°/min)', preview: 360},
+    return: {label: 'Coordinated Y/A return F', preview: 360}
+  };
 
   function axisThreadWords(targets) {
     return Object.entries(targets).map(([axis, value]) => axis + dimension(value, false, 9)).join(' ');
   }
 
-  function axisThreadProgram(input, axes, imperial = false) {
+  function axisThreadMove(targets, position, feeds, kind) {
+    const changed = Object.entries(targets)
+      .map(([axis, value]) => [axis, Number(dimension(value, false, 9))])
+      .filter(([axis, value]) => position[axis] !== value);
+    if (!changed.length) return null;
+    const angular = changed.find(([axis]) => axis === 'A');
+    const linear = changed.find(([axis]) => axis !== 'A');
+    const feed = angular && linear ? feeds[kind] :
+      angular ? feeds.rotary : feeds[linear[0] === 'Y' ? 'axial' : kind];
+    const axis = linear?.[0];
+    const linearFeed = !axis ? 0 : angular ?
+      feed * Math.abs(linear[1] - position[axis]) / Math.abs(angular[1] - position.A) : feed;
+    return {targets: Object.fromEntries(changed), feed, linearAxis: axis, linearFeed};
+  }
+
+  function axisThreadProgram(input, axes, imperial = false, settings = {}) {
     if (imperial) throw new Error('DDCS threading with axis A requires Metric.');
-    if (!axes?.turning || axes.map[2] !== 1) {
+    if (!axes?.turning || axes.map[2] !== 1 || ![0, 2].includes(axes.map[0])) {
       throw new Error('Select a turning configuration with axial travel on Y for this DDCS mode.');
     }
     const plan = threadPlan('threadTurn', input);
     if (plan.flank !== 'Both') {
       throw new Error('Select Both for A-axis threading. Flank infeed shifts the pass start.');
     }
+    const feeds = {cut: Number(dimension(360 * plan.rpm, false, 9))};
+    const missingFeeds = [];
+    for (const [key, {label, preview}] of Object.entries(axisThreadFeeds)) {
+      const raw = String(settings[key] ?? '').trim().replace(',', '.');
+      if (!raw) {
+        missingFeeds.push(label);
+        feeds[key] = preview;
+        continue;
+      }
+      if (!/^(?:\d{1,9}(?:\.\d{0,9})?|\.\d{1,9})$/.test(raw) || Number(raw) <= 0) {
+        throw new Error('Enter a positive decimal for ' + label + '.');
+      }
+      feeds[key] = Number(raw);
+    }
     const {map, signs} = axes;
     const radial = 'XYZ'[map[0]];
     const clear = signs[0] * (plan.stock - plan.sign * plan.radialGap);
-    const entry = plan.face + signs[2] * plan.approach;
-    const end = plan.face - signs[2] * plan.length;
+    const entry = Number(dimension(plan.face + signs[2] * plan.approach, false, 9));
+    const end = Number(dimension(plan.face - signs[2] * plan.length, false, 9));
     const degreesPerMm = (plan.right ? 1 : -1) * 360 / plan.lead;
     const angleDelta = (end - entry) * degreesPerMm;
     if (![entry, end, angleDelta].every(Number.isFinite) || Math.abs(angleDelta) >= 1e12 || entry === end) {
@@ -203,31 +239,36 @@
     const rows = ['; ' + axisThreadMarker, '; G21 G90 G54 | mm, absolute positions, A in degrees',
       '; ' + axisThreadExportReason];
     const blocks = [];
-    function move(rapid, targets, cut) {
-      const code = rapid ? 'G0' : 'G1';
-      rows.push('; ' + code + ' ' + axisThreadWords(targets));
-      blocks.push({targets, cut, line: rows.length, rapid});
+    // The exported first move starts at an unknown controller position on each axis.
+    const position = {};
+    function move(targets, kind, cut) {
+      const block = axisThreadMove(targets, position, feeds, kind);
+      if (!block) return;
+      rows.push('; G1 ' + axisThreadWords(block.targets) + ' F' + dimension(block.feed, false, 9));
+      blocks.push({...block, cut, line: rows.length, rapid: !cut});
+      Object.assign(position, block.targets);
     }
+    move({[radial]: clear}, 'retract');
+    move({Y: entry}, 'axial');
+    move({A: 0}, 'rotary');
     for (const cut of plan.paths) {
-      const phase = -(plan.right ? 1 : -1) * signs[2] * cut.start * 360 / plan.starts;
-      move(true, {[radial]: clear});
-      move(true, {Y: entry, A: phase});
-      move(true, {[radial]: signs[0] * cut.radius});
-      move(false, {Y: end, A: phase + angleDelta}, cut);
+      const phase = Number(dimension(-(plan.right ? 1 : -1) * signs[2] * cut.start * 360 / plan.starts, false, 9));
+      move({Y: entry, A: phase}, 'return');
+      move({[radial]: signs[0] * cut.radius}, 'infeed');
+      move({Y: end, A: phase + angleDelta}, 'cut', cut);
+      move({[radial]: clear}, 'retract');
     }
-    move(true, {[radial]: clear});
-    move(true, {Y: entry, A: 0});
-    return {text: rows.join('\n'), plan, blocks, axes, entry, degreesPerMm};
+    move({Y: entry, A: 0}, 'return');
+    return {text: rows.join('\n'), plan, blocks, axes, entry, feeds, missingFeeds};
   }
 
-  function axisThreadTestNc(program, rawFeed) {
-    const feed = String(rawFeed ?? '').trim().replace(',', '.');
-    if (!/^(?:\d{1,9}(?:\.\d{0,9})?|\.\d{1,9})$/.test(feed) || Number(feed) <= 0) {
-      throw new Error('Enter a positive decimal test F for DDCS Y/A.');
+  function axisThreadTestNc(program) {
+    if (program.missingFeeds.length) {
+      throw new Error('Set all DDCS positioning and return feeds before exporting.');
     }
-    const word = ' F' + dimension(Number(feed), false, 9);
-    return ['; DDCS V4.1 Y/A unloaded test', 'G21', 'G90', 'G54',
-      ...program.blocks.map(({targets}) => 'G1 ' + axisThreadWords(targets) + word), 'M30'].join('\n');
+    return ['; DDCS V4.1 Y/A unloaded test', '; Use program feed on DDCS (#101 = 0)',
+      'G21', 'G90', 'G54', ...program.blocks.map(({targets, feed}) =>
+        'G1 ' + axisThreadWords(targets) + ' F' + dimension(feed, false, 9)), 'M30'].join('\n');
   }
 
   function threadCode(type, input, imperial, axes) {
@@ -765,7 +806,7 @@
     return source.slice(0, start) + command + '\n' + source.slice(start);
   }
 
-  const primitives = {types, cutterPitches, threadPlan, axisThreadProgram, axisThreadTestNc, axisThreadMarker, axisThreadExportReason, touchOffset, shiftCoordinate, generate, millingSequence, insert, canRampContour, canStayDown, assemble, templateCommands, readTemplateCommands, editTemplateCommand};
+  const primitives = {types, cutterPitches, threadPlan, axisThreadProgram, axisThreadFeeds, axisThreadMove, axisThreadTestNc, axisThreadMarker, axisThreadExportReason, touchOffset, shiftCoordinate, generate, millingSequence, insert, canRampContour, canStayDown, assemble, templateCommands, readTemplateCommands, editTemplateCommand};
   if (typeof module !== 'undefined') module.exports = primitives;
   else globalThis.DdcsPrimitives = primitives;
 }());

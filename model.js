@@ -290,18 +290,18 @@
   }
 
   // Generated positions are absolute millimeters and unwrapped degrees. Timing is ideal.
-  function simulateAxisThread(program, {start, rapid}) {
-    if (start.length !== 3 || !start.every(Number.isFinite) || !Number.isFinite(rapid) || rapid <= 0) {
-      throw new Error('Set finite start coordinates and a positive rapid feed.');
+  function simulateAxisThread(program, {start, startAngle = 0}) {
+    if (start.length !== 3 || !start.every(Number.isFinite) || !Number.isFinite(startAngle)) {
+      throw new Error('Set finite start coordinates.');
     }
-    let position = start.slice(), angle = 0, time = 0;
+    let position = start.slice(), angle = startAngle, time = 0;
     const samples = [{time, line: 0, command: position, table: position, angle}];
-    for (const {targets, cut, line} of program.blocks) {
+    for (const {targets, feed, line} of program.blocks) {
       const next = axes.map((axis, index) => targets[axis] ?? position[index]);
       const nextAngle = targets.A ?? angle;
-      const rotarySeconds = Math.abs(nextAngle - angle) / (program.plan.rpm * 6);
-      const linearSeconds = Math.hypot(...next.map((value, i) => value - position[i])) * 60 / rapid;
-      const duration = cut ? rotarySeconds : Math.max(rotarySeconds, linearSeconds);
+      const travel = targets.A === undefined ?
+        Math.hypot(...next.map((value, i) => value - position[i])) : Math.abs(nextAngle - angle);
+      const duration = travel * 60 / feed;
       if (!Number.isFinite(time + duration)) throw new Error('Simulation time is outside the numeric range.');
       if (duration > 0) {
         time += duration;

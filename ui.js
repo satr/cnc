@@ -984,8 +984,12 @@ function presentPreview(preview, machine, mechanics, plannedTime) {
   updateTool();
   const estimate = result.samples.at(-1).time.toFixed(2);
   byId('program-label').textContent = program.value === program.defaultValue ? 'Example' : '';
+  const rotaryCut = result.rotary?.blocks.find(block => block.cut);
+  const limitNote = result.rotary ? axisThreadLimitNote(result.rotary) : '';
   byId('status').textContent = result.rotary ?
-    'DDCS A-axis · Nominal timing from preview RPM. Export test NC from Generate.' : result.thread ? 'G33 · The tool moves straight as the work turns. Ideal motion only.' : result.synchronized ? 'G33 · Ideal axis motion only. Spindle index, acceleration and physics omitted.' :
+    'DDCS A-axis · Nominal ' + displayNumber(result.rotary.feeds.cut / 360) + ' rpm · Y ' +
+    displayNumber(rotaryCut.linearFeed) + ' ' + unit() + '/min. Estimated time without acceleration or controller limits.' +
+    (limitNote ? ' ' + limitNote : '') : result.thread ? 'G33 · The tool moves straight as the work turns. Ideal motion only.' : result.synchronized ? 'G33 · Ideal axis motion only. Spindle index, acceleration and physics omitted.' :
     result.physicsPending ? 'Running experimental physics simulation…' :
     result.physicsError ? 'Calculated motion available · ' + result.physicsError :
     result.physics ? 'Program loaded · Experimental physics simulation' : machine ? 'Program loaded · Machine timing' : 'Program loaded.';
@@ -1030,7 +1034,7 @@ function previewAxes(origin = generated) {
 function preparePreview(source, origin = generated) {
   if (origin?.thread?.rotary && source === origin.thread.source) {
     const preview = DdcsModel.simulateAxisThread(origin.thread.rotary, {
-      start: axisRows.map(row => measure(row.start)), rapid: measure(byId('rapid'))
+      start: axisRows.map(row => measure(row.start))
     });
     return {preview, mechanics: false, machine: null};
   }
@@ -1434,6 +1438,43 @@ const isTurn = type => type === 'turning' || type === 'threadTurn';
 const isThread = type => type === 'threadMill' || type === 'threadTurn';
 const axisThreadSelected = type => type === 'threadTurn' && byId('command-set').value === 'ddcs' &&
   byId('thread-drive').value === 'axis-a';
+const rotaryFeedInputs = Object.entries(DdcsPrimitives.axisThreadFeeds).map(([key, {label, preview}]) => {
+  const wrapper = document.createElement('label');
+  wrapper.textContent = label;
+  const input = document.createElement('input');
+  input.type = 'text';
+  input.inputMode = 'decimal';
+  input.placeholder = String(preview);
+  input.value = typeof primitiveSettings.threadTurn?.ddcsFeeds?.[key] === 'string' ?
+    primitiveSettings.threadTurn.ddcsFeeds[key] : '';
+  wrapper.append(input);
+  byId('axis-thread-feeds').append(wrapper);
+  input.addEventListener('input', () => {
+    const ddcsFeeds = Object.fromEntries(rotaryFeedInputs.map(([id, field]) => [id, field.value]));
+    primitiveSettings.threadTurn = {...primitiveSettings.threadTurn, ddcsFeeds};
+    clearPrimitiveMessages();
+    schedulePrimitiveDiagram();
+    persist();
+  });
+  return [key, input];
+});
+
+function generateAxisThread(input, axes) {
+  const feeds = Object.fromEntries(rotaryFeedInputs.map(([key, field]) => [key, field.value]));
+  return DdcsPrimitives.axisThreadProgram(input, axes, imperial, feeds);
+}
+
+function axisThreadLimitNote(program) {
+  if (!byId('machine-enabled').checked) return '';
+  const profile = machineProfiles[machineIndex];
+  const limited = Object.entries(profile.axes).filter(([axis, settings]) => {
+    const speed = CncMachine.axisLimits(settings).speed * 60;
+    return program.blocks.some(block => block.linearAxis === axis && block.linearFeed > speed);
+  }).map(([axis]) => axis);
+  return limited.length ? 'Nominal feed exceeds the configured linear speed limit for ' +
+    limited.join(', ') + '.' : '';
+}
+
 let lastMill = 'rectangle', lastTurn = 'turning';
 function choosePrimitive(type) {
   primitiveType.value = type;
@@ -2038,7 +2079,7 @@ function showCutSummary(type, inputs) {
     [drill ? 'Plunge' : 'Feed', diagramNumber(n(drill ? 'plunge' : 'feed')) + ' ' + unit() + '/min']
   ];
   if (type === 'threadTurn') {
-    if (axisThreadSelected(type)) items.push(['Preview only', thread.rpm + ' rpm']);
+    if (axisThreadSelected(type)) items.push(['Nominal spindle', thread.rpm + ' rpm']);
     else items.push(['Spindle', thread.rpm + ' rpm ' + (thread.right ? 'M3' : 'M4')]);
   } else if (byId('primitive-as-program').checked) {
     const start = primitiveSettings[templateKey('start')]?.template ?? defaultTemplate('start');
@@ -2071,7 +2112,10 @@ function schedulePrimitiveDiagram() {
     byId('mark-position').textContent = '';
     try {
       const axes = type === 'threadTurn' ? threadAxes() : undefined;
-      const rotary = axisThreadSelected(type) ? DdcsPrimitives.axisThreadProgram(inputs, axes, imperial) : null;
+      const rotary = axisThreadSelected(type) ? generateAxisThread(inputs, axes) : null;
+      const limitNote = byId('axis-thread-limit');
+      limitNote.textContent = rotary ? axisThreadLimitNote(rotary) : '';
+      limitNote.hidden = !limitNote.textContent;
       const source = rotary?.text ?? assembleOperation(type, DdcsPrimitives.generate(type, inputs, imperial, axes));
       const sourceLines = source.split('\n');
       const setup = {start: [0, 0, 0], rapid: 200, gap: [0, 0, 0], preload: [1, 1, 1]};
@@ -2079,8 +2123,9 @@ function schedulePrimitiveDiagram() {
       // Discard the assumed approach from the simulator origin to the first XY point.
       const firstXY = isTurn(type) ? 1 : samples.findIndex(({line}) => /^G0 X/.test(sourceLines[line - 1] || ''));
       const firstPoint = rotary ? samples.findIndex(({line}) => line >= rotary.blocks[1].line) : firstXY;
+      const positioningLines = new Set(rotary?.blocks.filter(block => block.rapid).map(block => block.line));
       const moves = samples.slice(Math.max(firstPoint, 0)).map(({command, line}) =>
-        ({point: axes ? axes.map.map((axis, i) => command[axis] * axes.signs[i]) : command, rapid: /^(?:; )?G0 /.test(sourceLines[line - 1] || ''),
+        ({point: axes ? axes.map.map((axis, i) => command[axis] * axes.signs[i]) : command, rapid: rotary ? positioningLines.has(line) : /^G0 /.test(sourceLines[line - 1] || ''),
           positioning: /^G0 X/.test(sourceLines[line - 1] || ''),
           plunge: /^G1 Z/.test(sourceLines[line - 1] || '')}));
       showDrawing();
@@ -2377,11 +2422,12 @@ function renderPrimitive() {
   byId('primitive-insert').textContent = rotary ? 'Simulate A-axis thread' :
     byId('primitive-as-program').checked ? 'Simulate path' : 'Insert into editor';
   byId('groove-key').hidden = !latheThread;
+  byId('positioning-key').textContent = rotary ? 'Positioning' : 'Rapid travel';
   byId('cut-key').textContent = latheThread ? 'Tool passes' : 'Cut';
   const axisText = text => latheThread ? threadLabel(text) : text;
   byId('thread-standard').hidden = byId('thread-note').hidden = !isThread(type);
   byId('thread-note').textContent = rotary ?
-    'DDCS V4.1 · Use Both infeed. Preview RPM estimates playback time. Test NC uses the F you enter.' : latheThread ?
+    'DDCS V4.1 · Use Both infeed. Nominal spindle RPM sets the threading feed. Set positioning and return feeds separately.' : latheThread ?
     axisText('LinuxCNC G33 · +X radius, −Z travel. ') + 'Requires an indexed spindle, clear entry and end relief. Right uses M3, left uses M4. Verify tool orientation. Ideal motion only.' :
     'Start with a prepared bore or boss. Measure the cutter and neck. Check reach and end relief. Presets set pitch and remember tool dimensions locally.';
   byId('template-note').textContent = latheThread ?
@@ -2431,7 +2477,7 @@ function renderPrimitive() {
     } else {
       const caption = document.createElement('span');
       caption.className = 'primitive-label';
-      caption.textContent = id === 'stepDown' ? 'Max depth per pass' : rotary && id === 'rpm' ? 'Preview RPM' : axisText(unitText(label));
+      caption.textContent = id === 'stepDown' ? 'Max depth per pass' : rotary && id === 'rpm' ? 'Nominal spindle RPM' : axisText(unitText(label));
       wrapper.append(caption, control);
       if (!options) control.inputMode = 'decimal';
     }
@@ -2453,7 +2499,7 @@ function renderPrimitive() {
     const help = (isThread(type) && threadHelp[id]) || primitiveHelp[id];
     if (help || id === 'x' || id === 'y') {
       field.append(makeInfo(axisText(unitText(label)), rotary && id === 'rpm' ?
-        'Nominal playback speed in revolutions per minute. This does not set DDCS feed.' : axisText(unitText(help || '')), id === 'arcOutput' ? 'arcs' : undefined));
+        'Nominal thread speed. DDCS threading F is 360 times this value. Actual speed depends on controller limits.' : axisText(unitText(help || '')), id === 'arcOutput' ? 'arcs' : undefined));
     }
     controls.set(id, field);
   }
@@ -2551,7 +2597,7 @@ function generatedPrimitive() {
   const profile = byId('command-set').value;
   const input = operationInput();
   if (axisThreadSelected(type)) {
-    const rotary = DdcsPrimitives.axisThreadProgram(input, threadAxes(), imperial);
+    const rotary = generateAxisThread(input, threadAxes());
     return {type, text: rotary.text, asProgram: true, input, rotary};
   }
   const asProgram = byId('primitive-as-program').checked;
@@ -2808,7 +2854,8 @@ async function savePrimitive(asNew) {
   try {
     const {text, rotary} = generatedPrimitive();
     if (rotary) {
-      const trial = DdcsPrimitives.axisThreadTestNc(rotary, byId('axis-thread-test-feed').value);
+      if (rotary.missingFeeds.length) byId('axis-thread-test-options').open = true;
+      const trial = DdcsPrimitives.axisThreadTestNc(rotary);
       await writeNcFile(trial + '\n', undefined, saveName('', 'ddcs-ya-dry-run', '.nc'), report);
       return;
     }
@@ -2826,7 +2873,6 @@ async function savePrimitive(asNew) {
     if (error.name !== 'AbortError') report(error.message);
   }
 }
-byId('axis-thread-test-feed').addEventListener('input', clearPrimitiveMessages);
 byId('primitive-save').addEventListener('click', () => savePrimitive(false));
 byId('primitive-save-as').addEventListener('click', () => savePrimitive(true));
 byId('export').addEventListener('click', () => {

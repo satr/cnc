@@ -233,13 +233,18 @@ test('DDCS A-axis repeats each start pair and retracts clear before every return
   const {blocks, plan, entry} = axisThreadProgram(input, axes);
   assert.equal(plan.lead, 3);
   assert.equal(entry, 1);
-  for (let i = 0; i < plan.paths.length; i++) {
-    const [retract, position, infeed, pass] = blocks.slice(i * 4, i * 4 + 4);
-    assert.deepEqual(retract.targets, {Z: -6.5});
-    assert.deepEqual(position.targets, {Y: 1, A: 120 * pass.cut.start});
-    assert.deepEqual(infeed.targets, {Z: -pass.cut.radius});
-    assert.deepEqual(pass.targets, {Y: 7, A: 720 + position.targets.A});
+  assert.deepEqual(blocks.slice(0, 3).map(block => block.targets), [{Z: -6.5}, {Y: 1}, {A: 0}]);
+  let position = {};
+  for (const [index, block] of blocks.entries()) {
+    if (block.cut) {
+      const phase = 120 * block.cut.start;
+      assert.deepEqual(position, {Z: -block.cut.radius, Y: 1, A: phase});
+      assert.deepEqual(block.targets, {Y: 7, A: 720 + phase});
+      assert.deepEqual(blocks[index + 1].targets, {Z: -6.5});
+    }
+    position = {...position, ...block.targets};
   }
+  assert.equal(blocks.filter(block => block.cut).length, plan.paths.length);
   assert.deepEqual(blocks.at(-2).targets, {Z: -6.5});
   assert.deepEqual(blocks.at(-1).targets, {Y: 1, A: 0});
   assert.throws(() => axisThreadProgram(input, axes, true), /Metric/);
@@ -262,21 +267,44 @@ test('rotary readings preserve degrees, signed derivatives and linear XYZ magnit
   assert.deepEqual(linear(.75).position, [2.25, 0, 0, 2.25]);
 });
 
-test('DDCS test NC uses explicit feed and preserves every absolute rotary target', () => {
+test('DDCS NC separates setup, cutting, infeed, retract and return feeds', () => {
   const {axisThreadProgram, axisThreadTestNc} = require('../primitives');
-  const program = axisThreadProgram({...base, pitch: 1.5, approach: 1, length: 5},
-    {map: [0, 2, 1], signs: [1, 1, -1], turning: true});
-  for (const feed of ['', '0', '-1', 'Infinity', '12e2', '12\nM3']) {
-    assert.throws(() => axisThreadTestNc(program, feed), /positive decimal test F/);
+  const {simulateAxisThread} = require('../model');
+  const axes = {map: [0, 2, 1], signs: [1, 1, -1], turning: true};
+  const input = {major: 5, minor: 4.018505, pitch: .8, approach: 3, length: 5, rpm: 60000 / 360};
+  const settings = {infeed: '17,5', retract: '43', axial: '71', rotary: '431', return: '1800'};
+  assert.throws(() => axisThreadTestNc(axisThreadProgram(input, axes)), /Set all DDCS/);
+  for (const feed of ['0', '-1', 'Infinity', '12e2', '12\nM3']) {
+    assert.throws(() => axisThreadProgram(input, axes, false, {...settings, infeed: feed}), /positive decimal/);
   }
-  const lines = axisThreadTestNc(program, '12,5').split('\n');
-  assert.deepEqual(lines.slice(1, 4), ['G21', 'G90', 'G54']);
+  const program = axisThreadProgram(input, axes, false, settings);
+  const nc = axisThreadTestNc(program);
+  assert.match(nc, /#101 = 0/);
+  const lines = nc.split('\n').filter(line => !line.startsWith(';'));
+  assert.deepEqual(lines.slice(0, 9), ['G21', 'G90', 'G54', 'G1 X3 F43', 'G1 Y-3 F71', 'G1 A0 F431',
+    'G1 X2.4 F17.5', 'G1 Y5 A3600 F60000', 'G1 X3 F43']);
+  assert.deepEqual(lines.slice(9, 12), ['G1 Y-3 A0 F1800', 'G1 X2.3 F17.5', 'G1 Y5 A3600 F60000']);
   assert.equal(lines.at(-1), 'M30');
-  assert.ok(lines.slice(4, -1).every(line => /^G1 [XYZA0-9. -]+ F12\.5$/.test(line)));
-  assert.equal(lines[4], 'G1 X6.5 F12.5');
-  assert.equal(lines[5], 'G1 Y-1 A0 F12.5');
-  assert.equal(lines[7], 'G1 Y5 A1440 F12.5');
-  assert.equal(lines[8], 'G1 X6.5 F12.5');
-  assert.equal(lines.at(-2), 'G1 Y-1 A0 F12.5');
-  assert.doesNotMatch(lines.join('\n'), /\b(?:M[345]|S\d+|G0|G33)\b/);
+  assert.doesNotMatch(nc, /\b(?:M[345]|S\d+|G0|G33|G93|G95)\b/);
+  const {samples} = simulateAxisThread(program, {start: [3, -3, 0], startAngle: 0});
+  assert.equal(samples[1].line, program.blocks[3].line);
+  const cut = samples.findIndex(sample => program.blocks.find(block => block.line === sample.line)?.cut);
+  near(samples[cut].time - samples[cut - 1].time, 3.6);
+  near(samples[cut + 2].time - samples[cut + 1].time, 120);
+  near(program.blocks.find(block => block.cut).linearFeed, 400 / 3);
+  assert.match(axisThreadTestNc(axisThreadProgram(input, {...axes, signs: [1, 1, 1]}, false, settings)),
+    /G1 Y-5 A-3600 F60000/);
+});
+
+test('DDCS feeds follow changed axes after output rounding', () => {
+  const {axisThreadMove} = require('../primitives');
+  const feeds = {cut: 60000, return: 1800, axial: 71, rotary: 431};
+  const position = {Y: 5, A: 3600};
+  const onlyA = axisThreadMove({Y: 5 + 1e-10, A: 0}, position, feeds, 'return');
+  assert.deepEqual(onlyA.targets, {A: 0});
+  assert.equal(onlyA.feed, 431);
+  const onlyY = axisThreadMove({Y: -3, A: 3600}, position, feeds, 'cut');
+  assert.deepEqual(onlyY.targets, {Y: -3});
+  assert.equal(onlyY.feed, 71);
+  assert.equal(axisThreadMove({Y: 5, A: 3600 + 1e-10}, position, feeds, 'return'), null);
 });

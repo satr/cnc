@@ -86,11 +86,13 @@ Select **DDCS V4.1 Fusion 360 post-processor**, a turning configuration with Y t
 
 Each cutting pass uses one coordinated G1 block. Angular travel is 360 degrees times the signed Y travel divided by lead. A right-hand thread uses increasing A for increasing Y in the preview convention. The left-hand thread reverses that relationship. Lead equals pitch times starts. For example, 6 mm of travel at 1.5 mm per revolution spans four revolutions. The preview includes any entry gap in the synchronized travel. Starts are spaced evenly in angle. The tool retracts radially before returning to the next start position and angle.
 
-The simulator uses **Preview RPM** for nominal timing and exports the commanded angle in its CSV. The editor displays commented preview blocks.
+**Nominal spindle RPM** sets the threading feed to 360 times RPM for this DDCS Y/A mode. The estimated axial speed is RPM times lead. For example, 10 revolutions at about 166.7 rpm take 3.6 seconds at constant speed. Playback uses each block's feed and presents estimates without acceleration or DDCS speed limits. The NC preview shows the same feed words as the export. CSV includes the commanded A angle.
 
-For an unloaded controller test, enter a raw **DDCS test F** and choose **Save test NC…**. The exporter uses G21, G90 and G54, writes Y and A in the same block for each synchronized pass, and ends with M30. Every move uses G1 at the entered F, including approach and return. The field starts blank each session. Verify work zero, travel and clearances for the whole path and confirm the controller uses the program F. See [the DDCS V4.1 manual](https://variometrum.hu/pdf/ddcs-v41-user-manual-english-v1-20230109.pdf).
+Before saving, enter the separate radial infeed and retract feeds, Y positioning feed, A positioning feed, and coordinated Y/A return F. Preview placeholders are available for previously saved operations. A new export requires explicit values. The first positioning sequence clears the radial axis, then moves Y and A separately because the machine can start at arbitrary coordinates. Each cut and return has its own explicit F. Return timing uses the nominal angular-rate approximation. Known unchanged targets are omitted at output precision and a single-axis move uses that axis's feed.
 
-An operator's unloaded DDCS V4.1 test on firmware 2025-04-04-012-NOR confirmed coordinated Y/A motion and return to a physical spindle mark. Mixed-axis F, cutting under load and phase repeatability across full passes still require measurement.
+Select **Save test NC…** for an unloaded test. Confirm DDCS is using program feed (#101 = 0) and check work zero, travel and clearances for the whole path. Refer to [the DDCS V4.1 manual](https://variometrum.hu/pdf/ddcs-v41-user-manual-english-v1-20230109.pdf). Configured CNC Studio machine profiles can flag excessive linear speed. DDCS limits and acceleration settings remain the operator's responsibility.
+
+An unloaded DDCS test measured about 166.7 rpm at F60000 on a coordinated Y/A pass. Its complete 10 revolutions took about five seconds including acceleration and deceleration. This supports the nominal angular-rate approximation for the tested threading path. Other mixed-axis feed conventions and cutting under load remain unverified.
 
 ### Milling options
 
