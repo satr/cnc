@@ -2138,7 +2138,7 @@ function showCutSummary(type, inputs) {
       const limits = byId('axis-thread-controller-limits');
       const feed = CncUnits.format(thread.rpm * 360);
       limits.textContent = 'Requested thread feed F' + feed + '. Check Maximum speed (#113) against F' + feed +
-        ' and A axis protection speed (#117) against ' + feed + ' °/min. If the path lowers Z, also check Z axis dropping protection speed (#119) against its linear feed.';
+        ' and A axis protection speed (#117) against ' + feed + ' °/min.';
       limits.hidden = false;
     }
     else items.push(['Spindle', thread.rpm + ' rpm ' + (thread.right ? 'M3' : 'M4')]);
