@@ -9,16 +9,16 @@
       if (localStorage.getItem('cnc-theme') === 'dark') document.documentElement.dataset.theme = 'dark';
     } catch { /* Use the light theme when storage is disabled. */ }
   </script>
-  <link rel="stylesheet" href="style.css?v=ddcs-feed-rpm">
+  <link rel="stylesheet" href="style.css?v=ddcs-default-feeds">
   <script defer src="units.js?v=units"></script>
   <script defer src="model.js?v=ddcs-thread-feeds"></script>
   <script defer src="view.js?v=rotary-metrics"></script>
   <script defer src="settings.js"></script>
-  <script defer src="primitives.js?v=ddcs-thread-feeds"></script>
+  <script defer src="primitives.js?v=ddcs-default-feeds"></script>
   <script defer src="machine.js?v=machine-profiles"></script>
   <script defer src="physics.js?v=long-physics"></script>
   <script defer src="layouts.js?v=generated-axes"></script>
-  <script defer src="ui.js?v=ddcs-speed-cap"></script>
+  <script defer src="ui.js?v=ddcs-default-feeds"></script>
 </head>
 <body>
   <dialog id="use-disclaimer" aria-labelledby="use-disclaimer-title" aria-describedby="use-disclaimer-description">
@@ -91,12 +91,11 @@
             <label hidden>Threads per inch<input id="custom-tpi" type="text" inputmode="decimal"></label>
           </div>
           <div id="primitive-fields"></div>
-          <details id="axis-thread-test-options" class="fold" open hidden>
+          <details id="axis-thread-test-options" class="fold" hidden>
             <summary>DDCS positioning and return feeds <output id="axis-thread-feed-count"></output></summary>
-            <p>Set the speeds for moves between cuts. Enter both radial feeds, then enter the Y and A feeds or use the fill button below. Grey values are for preview only. All five fields are required for NC export.</p>
+            <p>These speeds are already set and used in simulation and NC. Change them here to suit your setup.</p>
             <div id="axis-thread-feeds" class="primitive-group-grid"></div>
-            <button type="button" id="axis-thread-use-rpm">Fill blank Y/A fields from spindle RPM</button>
-            <p id="axis-thread-feed-message" role="status"></p>
+            <button type="button" id="axis-thread-reset-feeds">Restore default feeds</button>
             <p>On DDCS, set Speed Selection (#101) to <strong>G-code</strong> (value 0).</p>
             <p id="axis-thread-limit" hidden></p>
           </details>

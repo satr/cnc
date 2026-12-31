@@ -273,7 +273,11 @@ test('DDCS NC separates setup, cutting, infeed, retract and return feeds', () =>
   const axes = {map: [0, 2, 1], signs: [1, 1, -1], turning: true};
   const input = {major: 5, minor: 4.018505, pitch: .8, approach: 3, length: 5, rpm: 60000 / 360};
   const settings = {infeed: '17,5', retract: '43', axial: '71', rotary: '431', return: '1800'};
-  assert.throws(() => axisThreadTestNc(axisThreadProgram(input, axes)), /Set all DDCS/);
+  const defaultNc = axisThreadTestNc(axisThreadProgram(input, axes));
+  assert.match(defaultNc, /G1 X3 F60\nG1 Y-3 F60\nG1 A0 F360\nG1 X2.4 F30\nG1 Y5 A3600 F60000/);
+  const partlyConfigured = axisThreadTestNc(axisThreadProgram(input, axes, false, {infeed: '17.5', return: ''}));
+  assert.match(partlyConfigured, /G1 X2.4 F17\.5/);
+  assert.match(partlyConfigured, /G1 Y-3 A0 F360/);
   for (const feed of ['0', '-1', 'Infinity', '12e2', '12\nM3']) {
     assert.throws(() => axisThreadProgram(input, axes, false, {...settings, infeed: feed}), /positive decimal/);
   }

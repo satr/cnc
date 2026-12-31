@@ -177,11 +177,11 @@
   const axisThreadExportReason = 'Save the executable test NC from Generate.';
   const axisThreadMarker = 'DDCS A-axis thread preview only';
   const axisThreadFeeds = {
-    infeed: {label: 'Radial infeed (mm/min)', preview: 30},
-    retract: {label: 'Radial retract (mm/min)', preview: 60},
-    axial: {label: 'Y positioning (mm/min)', preview: 60},
-    rotary: {label: 'A positioning (°/min)', preview: 360},
-    return: {label: 'Coordinated Y/A return F', preview: 360}
+    infeed: {label: 'Radial infeed (mm/min)', defaultFeed: 30},
+    retract: {label: 'Radial retract (mm/min)', defaultFeed: 60},
+    axial: {label: 'Y positioning (mm/min)', defaultFeed: 60},
+    rotary: {label: 'A positioning (°/min)', defaultFeed: 360},
+    return: {label: 'Coordinated Y/A return F', defaultFeed: 360}
   };
 
   function axisThreadWords(targets) {
@@ -213,12 +213,10 @@
       throw new Error('Select Both for A-axis threading. Flank infeed shifts the pass start.');
     }
     const feeds = {cut: Number(dimension(360 * plan.rpm, false, 9))};
-    const missingFeeds = [];
-    for (const [key, {label, preview}] of Object.entries(axisThreadFeeds)) {
+    for (const [key, {label, defaultFeed}] of Object.entries(axisThreadFeeds)) {
       const raw = String(settings[key] ?? '').trim().replace(',', '.');
       if (!raw) {
-        missingFeeds.push(label);
-        feeds[key] = preview;
+        feeds[key] = defaultFeed;
         continue;
       }
       if (!/^(?:\d{1,9}(?:\.\d{0,9})?|\.\d{1,9})$/.test(raw) || Number(raw) <= 0) {
@@ -259,13 +257,10 @@
       move({[radial]: clear}, 'retract');
     }
     move({Y: entry, A: 0}, 'return');
-    return {text: rows.join('\n'), plan, blocks, axes, entry, feeds, missingFeeds};
+    return {text: rows.join('\n'), plan, blocks, axes, entry, feeds};
   }
 
   function axisThreadTestNc(program) {
-    if (program.missingFeeds.length) {
-      throw new Error('Set all DDCS positioning and return feeds before exporting.');
-    }
     return ['; DDCS V4.1 Y/A unloaded test', '; Use program feed on DDCS (#101 = 0)',
       'G21', 'G90', 'G54', ...program.blocks.map(({targets, feed}) =>
         'G1 ' + axisThreadWords(targets) + ' F' + dimension(feed, false, 9)), 'M30'].join('\n');
