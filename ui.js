@@ -403,6 +403,10 @@ function drawTool(ctx, panel, point) {
   ctx.fillStyle = palette.ink;
   ctx.fillRect(tip[0] - 1, tip[1] - 1, 2, 2);
 }
+const metricFormat = new Intl.NumberFormat('en-US', {useGrouping: false, maximumFractionDigits: 3});
+const inchMetricFormat = new Intl.NumberFormat('en-US', {useGrouping: false, maximumFractionDigits: 5});
+const fullMetricFormat = new Intl.NumberFormat('en-US', {useGrouping: false, maximumSignificantDigits: 17});
+
 function drawMetrics(panel, readout) {
   const peaks = panel.metricMode.value === 'peaks';
   const measures = peaks ? ['maxPosition', 'maxVelocity', 'maxAcceleration'] :
@@ -413,16 +417,16 @@ function drawMetrics(panel, readout) {
     panel.values[row].forEach((cell, column) => {
       const value = readings[column];
       const angular = column === 3;
-      const digits = imperial && !angular ? 5 : 3;
+      const formatter = imperial && !angular ? inchMetricFormat : metricFormat;
       const suffix = angular ? ['°', ' °/s', ' °/s²'][row] : '';
       if (value === undefined) {
         cell.textContent = '—';
         cell.title = 'No rotary axis data';
         return;
       }
-      const fixed = CncUnits.format(value, digits);
-      cell.textContent = fixed.length <= (digits === 5 ? 9 : 6) ? fixed : value.toExponential(1).replace('e+', 'e');
-      cell.title = String(value) + suffix;
+      const decimal = formatter.format(value);
+      cell.textContent = decimal === '-0' ? '0' : decimal;
+      cell.title = fullMetricFormat.format(value === 0 ? 0 : value) + suffix;
     });
   });
   panel.note.textContent = (result.physics ? 'Physics motion' : result.mechanics ? 'Calculated motion' : 'Programmed path') +
