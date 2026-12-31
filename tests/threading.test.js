@@ -246,3 +246,18 @@ test('DDCS A-axis repeats each start pair and retracts clear before every return
   assert.throws(() => axisThreadProgram(input, {...axes, map: [1, 0, 2]}), /on Y/);
   assert.throws(() => axisThreadProgram({...input, flank: '+Z flank'}, axes), /Select Both/);
 });
+
+test('rotary readings preserve degrees, signed derivatives and linear XYZ magnitude', () => {
+  const {motionReadout} = require('../view');
+  const samples = [[0, 0, 0], [1, 3, 1440], [2, 0, 0]].map(([time, x, angle]) =>
+    ({time, angle, line: time, command: [x, 0, 0], table: [x, 0, 0]}));
+  const readout = motionReadout(samples, 'command');
+  near(readout(.75).position[4], 1080);
+  assert.deepEqual(readout(.75).velocity, [3, 0, 0, 3, 1440]);
+  near(readout(1.05).acceleration[4], -28800);
+  assert.deepEqual(readout(2).maxPosition, [3, 0, 0, 3, 1440]);
+  near(readout(2).maxVelocity[4], 1440);
+  near(readout(2).maxAcceleration[4], 28800);
+  const linear = motionReadout(samples.map(({angle, ...sample}) => sample), 'command');
+  assert.deepEqual(linear(.75).position, [2.25, 0, 0, 2.25]);
+});

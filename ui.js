@@ -195,7 +195,7 @@ function createPanel(view, index) {
   metricMode.add(new Option('Hide status', 'hidden'));
   const table = document.createElement('table');
   const heading = table.createTHead().insertRow();
-  for (const text of ['Value', 'X', 'Y', 'Z', '|XYZ|']) {
+  for (const text of ['Value', 'X', 'Y', 'Z', 'A', '|XYZ|']) {
     const cell = document.createElement('th');
     cell.scope = 'col';
     cell.textContent = text;
@@ -208,7 +208,7 @@ function createPanel(view, index) {
     label.scope = 'row';
     label.textContent = text;
     row.append(label);
-    return Array.from({length: 4}, () => row.insertCell());
+    return Array.from({length: 5}, () => row.insertCell());
   });
   const note = document.createElement('small');
   const status = document.createElement('div');
@@ -408,15 +408,26 @@ function drawMetrics(panel, readout) {
   const measures = peaks ? ['maxPosition', 'maxVelocity', 'maxAcceleration'] :
     ['position', 'velocity', 'acceleration'];
   measures.forEach((measure, row) => {
-    panel.values[row].forEach((cell, axis) => {
-      const value = distance(readout[measure][axis]);
-      const fixed = CncUnits.format(value, imperial ? 5 : 3);
-      cell.textContent = fixed.length <= (imperial ? 9 : 6) ? fixed : value.toExponential(1).replace('e+', 'e');
-      cell.title = String(value);
+    const [x, y, z, magnitude, angle] = readout[measure];
+    const readings = [distance(x), distance(y), distance(z), angle, distance(magnitude)];
+    panel.values[row].forEach((cell, column) => {
+      const value = readings[column];
+      const angular = column === 3;
+      const digits = imperial && !angular ? 5 : 3;
+      const suffix = angular ? ['°', ' °/s', ' °/s²'][row] : '';
+      if (value === undefined) {
+        cell.textContent = '—';
+        cell.title = 'No rotary axis data';
+        return;
+      }
+      const fixed = CncUnits.format(value, digits);
+      cell.textContent = fixed.length <= (digits === 5 ? 9 : 6) ? fixed : value.toExponential(1).replace('e+', 'e');
+      cell.title = String(value) + suffix;
     });
   });
   panel.note.textContent = (result.physics ? 'Physics motion' : result.mechanics ? 'Calculated motion' : 'Programmed path') +
     (peaks ? ' · Largest absolute values since start.' : ' · |XYZ| is the vector magnitude.') +
+    (readout.position.length === 5 ? ' A uses °, °/s and °/s².' : '') +
     ' Acceleration estimated over 0.1 s.';
 }
 function drawPathProgress(ctx, points, index, tip) {

@@ -34,15 +34,22 @@
   }
 
   function motionReadout(samples, field) {
-    const zero = [0, 0, 0];
+    const rotary = samples[0].angle !== undefined;
+    const coordinates = sample => rotary ? [...sample[field], sample.angle] : sample[field];
+    const zero = rotary ? [0, 0, 0, 0] : [0, 0, 0];
     const end = samples.at(-1).time;
     const windowSeconds = 0.1;
-    const withMagnitude = vector => [...vector, Math.hypot(...vector)];
+    const withMagnitude = ([x, y, z, angle]) => {
+      const reading = [x, y, z, Math.hypot(x, y, z)];
+      if (rotary) reading.push(angle);
+      return reading;
+    };
     const peak = (previous, current) => current.map((value, i) => Math.max(previous[i], Math.abs(value)));
     const velocities = samples.map((sample, index) => {
       const next = samples[index + 1];
       if (!next || next.time <= sample.time) return zero;
-      return sample[field].map((value, axis) => (next[field][axis] - value) / (next.time - sample.time));
+      const target = coordinates(next);
+      return coordinates(sample).map((value, axis) => (target[axis] - value) / (next.time - sample.time));
     });
     const delayedSamples = samples.map(({time}) => ({time: time + windowSeconds}));
     const velocityAt = time => velocities[indexAtTime(samples, time)];
@@ -51,15 +58,15 @@
       return velocity.map((value, axis) => (value - earlier[axis]) / windowSeconds);
     };
     const positionPeaks = [];
-    let maxPosition = [0, 0, 0, 0];
+    let maxPosition = withMagnitude(zero);
     for (const sample of samples) {
-      maxPosition = peak(maxPosition, withMagnitude(sample[field]));
+      maxPosition = peak(maxPosition, withMagnitude(coordinates(sample)));
       positionPeaks.push(maxPosition);
     }
     const changeTimes = [...new Set(samples.flatMap(({time}) => [time, time + windowSeconds]))]
       .filter(time => time <= end).sort((a, b) => a - b);
-    let maxVelocity = [0, 0, 0, 0];
-    let maxAcceleration = [0, 0, 0, 0];
+    let maxVelocity = withMagnitude(zero);
+    let maxAcceleration = withMagnitude(zero);
     const changes = changeTimes.map(time => {
       const velocity = velocityAt(time);
       const acceleration = accelerationAt(time, velocity);
@@ -69,7 +76,7 @@
     });
     return time => {
       const point = atTime(samples, time);
-      const position = withMagnitude(point[field]);
+      const position = withMagnitude(coordinates(point));
       const change = changes[indexAtTime(changes, point.time)];
       const index = indexAtTime(samples, point.time);
       const line = samples[index + 1]?.line ?? point.line;
