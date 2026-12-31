@@ -2133,7 +2133,14 @@ function showCutSummary(type, inputs) {
     [drill ? 'Plunge' : 'Feed', diagramNumber(n(drill ? 'plunge' : 'feed')) + ' ' + unit() + '/min']
   ];
   if (type === 'threadTurn') {
-    if (axisThreadSelected(type)) items.push(['Nominal spindle', thread.rpm + ' rpm']);
+    if (axisThreadSelected(type)) {
+      items.push(['Nominal spindle', thread.rpm + ' rpm']);
+      const limits = byId('axis-thread-controller-limits');
+      const feed = CncUnits.format(thread.rpm * 360);
+      limits.textContent = 'Requested thread feed F' + feed + '. Check Maximum speed (#113) against F' + feed +
+        ' and A axis protection speed (#117) against ' + feed + ' °/min. If the path lowers Z, also check Z axis dropping protection speed (#119) against its linear feed.';
+      limits.hidden = false;
+    }
     else items.push(['Spindle', thread.rpm + ' rpm ' + (thread.right ? 'M3' : 'M4')]);
   } else if (byId('primitive-as-program').checked) {
     const start = primitiveSettings[templateKey('start')]?.template ?? defaultTemplate('start');
@@ -2163,6 +2170,7 @@ function schedulePrimitiveDiagram() {
     const message = byId('primitive-diagram-message');
     byId('thread-profile').setAttribute('hidden', '');
     byId('preview-stats').replaceChildren();
+    byId('axis-thread-controller-limits').hidden = true;
     byId('mark-position').textContent = '';
     try {
       const axes = type === 'threadTurn' ? threadAxes() : undefined;
@@ -2469,6 +2477,7 @@ function renderPrimitive() {
   if (turn) lastTurn = type;
   const latheThread = type === 'threadTurn';
   const rotary = axisThreadSelected(type);
+  byId('axis-thread-controller-limits').hidden = true;
   byId('thread-drive-label').hidden = !latheThread || byId('command-set').value !== 'ddcs';
   byId('output-options').hidden = rotary;
   byId('axis-thread-test-options').hidden = !rotary;
