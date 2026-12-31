@@ -80,6 +80,16 @@ The upper drawing shows the ideal groove in purple on the workpiece. Straight cu
 
 Preview uses lead times RPM for axial speed. It omits index waits, acceleration and drive physics. Distinct starts can overlap in the axial projection. The preview cannot verify spindle synchronization, machine travel, tool clearance or thread fit.
 
+#### Spindle as A axis (DDCS V4.1)
+
+Select **DDCS V4.1 Fusion 360 post-processor**, a turning configuration with Y travel, and **Thread drive → Spindle as A axis**. The assigned radial axis and cut directions come from the machine configuration. This mode uses metric linear dimensions, absolute Y positions and unwrapped A positions in degrees. Select **Both** infeed so that repeated passes use the same starting Y/A pair. For a different configuration, regenerate the preview to use its assignments.
+
+Each cutting pass uses one coordinated G1 block. Angular travel is 360 degrees times the signed Y travel divided by lead. A right-hand thread uses increasing A for increasing Y in the preview convention. The left-hand thread reverses that relationship. Lead equals pitch times starts. For example, 6 mm of travel at 1.5 mm per revolution spans four revolutions. The preview includes any entry gap in the synchronized travel. Starts are spaced evenly in angle. The tool retracts radially before returning to the next start position and angle.
+
+**Simulation only.** The editor displays commented blocks, and CSV export includes the commanded A angle. The simulator derives nominal playback timing from **Preview RPM**, including ideal rotary return timing. It does not derive DDCS F or model the drive response. NC export is disabled until mixed-axis feed is verified. No spindle speed or direction commands are emitted.
+
+An operator's unloaded DDCS V4.1 test on firmware 2025-04-04-012-NOR confirmed coordinated Y/A motion and return to a physical spindle mark. Mixed-axis F, cutting under load and phase repeatability across full passes still require measurement.
+
 ### Milling options
 
 For **Arc**, select **native XY** to generate G2/G3 with incremental I/J center offsets in either command set. Select **segments** for G1 moves. Positive sweeps are counterclockwise and negative sweeps are clockwise when viewed from +Z. A native arc with a sweep smaller than 360° needs distinct XY endpoints at the output precision of the selected unit.

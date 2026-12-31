@@ -289,6 +289,31 @@
     return {samples, reversals, maximumError, nominalDuration, synchronized, endpointError: table.map((value, i) => value - samples.at(-1).command[i])};
   }
 
-  if (typeof module !== 'undefined') module.exports = {simulate, programLines, validateCommands};
-  else globalThis.DdcsModel = {simulate, programLines, validateCommands};
+  // Generated positions are absolute millimeters and unwrapped degrees. Timing is ideal.
+  function simulateAxisThread(program, {start, rapid}) {
+    if (start.length !== 3 || !start.every(Number.isFinite) || !Number.isFinite(rapid) || rapid <= 0) {
+      throw new Error('Set finite start coordinates and a positive rapid feed.');
+    }
+    let position = start.slice(), angle = 0, time = 0;
+    const samples = [{time, line: 0, command: position, table: position, angle}];
+    for (const {targets, cut, line} of program.blocks) {
+      const next = axes.map((axis, index) => targets[axis] ?? position[index]);
+      const nextAngle = targets.A ?? angle;
+      const rotarySeconds = Math.abs(nextAngle - angle) / (program.plan.rpm * 6);
+      const linearSeconds = Math.hypot(...next.map((value, i) => value - position[i])) * 60 / rapid;
+      const duration = cut ? rotarySeconds : Math.max(rotarySeconds, linearSeconds);
+      if (!Number.isFinite(time + duration)) throw new Error('Simulation time is outside the numeric range.');
+      if (duration > 0) {
+        time += duration;
+        samples.push({time, line, command: next, table: next, angle: nextAngle});
+      }
+      position = next;
+      angle = nextAngle;
+    }
+    return {samples, reversals: [], maximumError: 0, endpointError: [0, 0, 0],
+      nominalDuration: time, synchronized: true, rotary: program};
+  }
+
+  if (typeof module !== 'undefined') module.exports = {simulate, simulateAxisThread, programLines, validateCommands};
+  else globalThis.DdcsModel = {simulate, simulateAxisThread, programLines, validateCommands};
 }());

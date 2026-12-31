@@ -38,7 +38,7 @@ let palette = readPalette();
 const axisColor = axis => [palette.error, palette.green, palette.blue][axis];
 const toolRotationIds = ['tool-rotation-x', 'tool-rotation-y', 'tool-rotation-z'];
 const fields = ['line-numbers', 'line-descriptions', 'command-set', 'save-extension', 'rapid', 'speed', 'mechanics', 'grid-x', 'grid-y', 'grid-z', 'axis-arrows', 'tool', 'show-status', 'machine-enabled', 'machine-mode',
-  'grid-step', 'tool-direction', 'show-thread', 'show-programmed-path', 'show-calculated-path', 'show-physics-path', ...toolRotationIds];
+  'grid-step', 'tool-direction', 'show-thread', 'thread-drive', 'show-programmed-path', 'show-calculated-path', 'show-physics-path', ...toolRotationIds];
 let storage;
 try { storage = globalThis.localStorage; } catch { /* Local storage may be disabled. */ }
 const disclaimer = byId('use-disclaimer');
@@ -447,7 +447,7 @@ function setupThreadOverlay() {
   const source = generated?.thread;
   if (!source || result.cam || source.source !== program.value || !result.synchronized) return;
   const plan = DdcsPrimitives.threadPlan('threadTurn', source.input);
-  const {map, signs} = threadAxes();
+  const {map, signs} = result.rotary?.axes ?? threadAxes();
   const [radial, transverse, axial] = map;
   const center = result.samples[0].command[transverse];
   // Complete a right-handed local frame even when controller axes are swapped.
@@ -461,7 +461,11 @@ function setupThreadOverlay() {
   };
   const cuts = new Map(), previousCuts = new Map();
   let last;
-  result.lines.forEach(({text, line}) => {
+  if (result.rotary) {
+    for (const {line, cut} of result.rotary.blocks) {
+      if (cut) cuts.set(line, cut);
+    }
+  } else result.lines.forEach(({text, line}) => {
     if (/^G33 /.test(text)) {
       last = plan.paths[cuts.size];
       cuts.set(line, last);
@@ -483,7 +487,10 @@ function drawThreadOverlay(ctx, panel, readout) {
   // Hold the last synchronized phase during rapids. Index waits are unknown.
   const phase = cut || result.thread.previousCuts.get(readout.line);
   const advance = phase ? (cut ? distance : plan.length) + phase.shift : 0;
-  const curves = DdcsView.threadHelix(plan, advance, phase?.start);
+  const rotation = result.rotary ?
+    (-sign * readout.point.angle - (plan.right ? 1 : -1) * plan.approach * 360 / plan.lead) * Math.PI / 180 : 0;
+  const curves = result.rotary ? DdcsView.threadHelix(plan, 0, 0, rotation) :
+    DdcsView.threadHelix(plan, advance, phase?.start);
   const radius = plan.major / 2;
   const ring = Array.from({length: 65}, (_, i) =>
     [radius * Math.cos(Math.PI * i / 32), radius * Math.sin(Math.PI * i / 32)]);
@@ -542,6 +549,15 @@ function drawThreadOverlay(ctx, panel, readout) {
     ctx.globalAlpha = cut && cut.start !== start ? .48 : .95;
     ctx.stroke(near);
   });
+  if (result.rotary) {
+    const angle = -sign * readout.point.angle * Math.PI / 180;
+    const mark = project(radius * Math.cos(angle), radius * Math.sin(angle), 0);
+    ctx.globalAlpha = 1;
+    ctx.fillStyle = palette.purple;
+    ctx.beginPath();
+    ctx.arc(...mark, 4, 0, 2 * Math.PI);
+    ctx.fill();
+  }
   ctx.restore();
 }
 
@@ -554,7 +570,10 @@ function draw(panel) {
   if (!panel.fit) return;
   const readout = result.readout(currentTime);
   const line = readout.line;
-  panel.command.textContent = line ? (result.cam ? 'CAM line ' : 'Line ') + line + ' · ' + result.sourceLines[line - 1] : 'Ready';
+  const sourceLine = line ? result.sourceLines[line - 1] : '';
+  const lineLabel = result.rotary ? 'Preview line ' : result.cam ? 'CAM line ' : 'Line ';
+  panel.command.textContent = line ? lineLabel + line + ' · ' +
+    (result.rotary ? sourceLine.replace(/^; /, '') : sourceLine) : 'Ready';
   panel.description.textContent = line ? result.lines[line - 1].description : '';
   panel.command.title = panel.command.textContent;
   panel.description.title = panel.description.textContent;
@@ -703,6 +722,11 @@ function refreshEditor() {
   previewRequest++;
   pause();
   refreshProgramLines();
+  const virtual = Boolean(generated?.thread?.rotary);
+  program.readOnly = virtual;
+  byId('save').disabled = virtual || !fileHandle;
+  byId('save-as').disabled = virtual;
+  for (const id of ['editor-paste', 'editor-cut']) byId(id).disabled = virtual;
   if (displayedOrigin !== generated) {
     displayedOrigin = generated;
     showConfiguration();
@@ -774,6 +798,7 @@ program.addEventListener('input', () => {
 });
 
 async function clipboardEdit(action) {
+  if (program.readOnly && action !== 'copy') return;
   const {text, start, end} = editorSnapshot();
   try {
     if (action === 'paste') {
@@ -855,6 +880,9 @@ function seek(time) {
   byId('timeline').value = time;
   const total = result?.samples.at(-1).time ?? 0;
   const line = result?.readout(time).line;
+  const angle = byId('rotary-angle');
+  angle.hidden = !result?.rotary;
+  if (result?.rotary) angle.value = 'A ' + CncUnits.format(result.readout(time).point.angle, 2) + '°';
   const legend = byId('thread-legend');
   const toggle = byId('show-thread');
   toggle.parentElement.hidden = !result?.thread;
@@ -917,6 +945,9 @@ function presentPreview(preview, machine, mechanics, plannedTime) {
   result.mechanics = mechanics || Boolean(result.physics);
   result.readout = DdcsView.motionReadout(result.samples, result.mechanics ? 'table' : 'command');
   result.lines = DdcsModel.programLines(program.value);
+  for (const {line, cut} of result.rotary?.blocks ?? []) {
+    result.lines[line - 1].description = cut ? 'Coordinated Y/A threading' : 'Positioning';
+  }
   result.cam = Boolean(previewAxes());
   result.sourceLines = program.value.split(/\r?\n/);
   worldLow = [Infinity, Infinity, Infinity];
@@ -938,7 +969,8 @@ function presentPreview(preview, machine, mechanics, plannedTime) {
   updateTool();
   const estimate = result.samples.at(-1).time.toFixed(2);
   byId('program-label').textContent = program.value === program.defaultValue ? 'Example' : '';
-  byId('status').textContent = result.thread ? 'G33 · The tool moves straight as the work turns. Ideal motion only.' : result.synchronized ? 'G33 · Ideal axis motion only. Spindle index, acceleration and physics omitted.' :
+  byId('status').textContent = result.rotary ?
+    'DDCS A-axis · Nominal timing from preview RPM. NC export blocked until mixed-axis feed is verified.' : result.thread ? 'G33 · The tool moves straight as the work turns. Ideal motion only.' : result.synchronized ? 'G33 · Ideal axis motion only. Spindle index, acceleration and physics omitted.' :
     result.physicsPending ? 'Running experimental physics simulation…' :
     result.physicsError ? 'Calculated motion available · ' + result.physicsError :
     result.physics ? 'Program loaded · Experimental physics simulation' : machine ? 'Program loaded · Machine timing' : 'Program loaded.';
@@ -976,11 +1008,17 @@ function threadLabel(text) {
 
 function previewAxes(origin = generated) {
   const {type, profiles} = configuration;
-  if (origin?.type === 'threadTurn' && !origin.inputs[type]) return undefined;
+  if (origin?.thread?.rotary || (origin?.type === 'threadTurn' && !origin.inputs[type])) return undefined;
   return CncLayouts.previewAxes(type, profiles[type], origin ? isTurn(origin.type) : undefined, origin?.inputs[type]);
 }
 
 function preparePreview(source, origin = generated) {
+  if (origin?.thread?.rotary && source === origin.thread.source) {
+    const preview = DdcsModel.simulateAxisThread(origin.thread.rotary, {
+      start: axisRows.map(row => measure(row.start)), rapid: measure(byId('rapid'))
+    });
+    return {preview, mechanics: false, machine: null};
+  }
   const mechanics = byId('mechanics').checked;
   const machine = byId('machine-enabled').checked ? machineProfiles[machineIndex] : null;
   const gap = axisRows.map(row => mechanics ? measure(row.gap) : 0);
@@ -1379,6 +1417,8 @@ const processPicker = byId('process');
 const shapeButtons = [...byId('shapes').querySelectorAll('button')];
 const isTurn = type => type === 'turning' || type === 'threadTurn';
 const isThread = type => type === 'threadMill' || type === 'threadTurn';
+const axisThreadSelected = type => type === 'threadTurn' && byId('command-set').value === 'ddcs' &&
+  byId('thread-drive').value === 'axis-a';
 let lastMill = 'rectangle', lastTurn = 'turning';
 function choosePrimitive(type) {
   primitiveType.value = type;
@@ -1898,11 +1938,11 @@ function drawThreadStock(plan, face, axis, scale) {
       'Pitch too fine to display');
 }
 
-function drawTurning(inputs, moves, thread) {
+function drawTurning(inputs, moves, thread, rotary) {
   const n = id => DdcsSettings.decimal(inputs[id]);
   const stock = thread ? thread.major / 2 : n('stock') / 2;
   const length = n('length');
-  const approach = thread ? moves[0].point[2] - thread.face : n('approach');
+  const approach = thread && !rotary ? moves[0].point[2] - thread.face : n('approach');
   const scale = Math.min(256 / (length + approach), 146 / (2 * stock + n('radialGap')));
   const axis = 126 + n('radialGap') * scale / 2;
   const face = 176 + (length - approach) * scale / 2;
@@ -1976,14 +2016,15 @@ function showCutSummary(type, inputs) {
   const items = thread ? [
     ['Lead', diagramNumber(thread.lead) + ' ' + unit() + '/rev'], ['Radial depth', diagramNumber(thread.depth) + ' ' + unit()],
     ['Starts × passes', thread.starts + ' × ' + layers],
-    [turn ? 'Axial feed' : 'Center feed', diagramNumber(turn ? thread.lead * thread.rpm : thread.feed) + ' ' + unit() + '/min']
+    [axisThreadSelected(type) ? 'Nominal axial speed' : turn ? 'Axial feed' : 'Center feed', diagramNumber(turn ? thread.lead * thread.rpm : thread.feed) + ' ' + unit() + '/min']
   ] : [
     [turn ? 'Final radius' : 'Final Z', diagramNumber(turn ? n('finished') / 2 : n('surface') - n('depth')) + ' ' + unit()],
     [turn ? 'Passes' : 'Depth steps', layers],
     [drill ? 'Plunge' : 'Feed', diagramNumber(n(drill ? 'plunge' : 'feed')) + ' ' + unit() + '/min']
   ];
   if (type === 'threadTurn') {
-    items.push(['Spindle', thread.rpm + ' rpm ' + (thread.right ? 'M3' : 'M4')]);
+    if (axisThreadSelected(type)) items.push(['Preview only', thread.rpm + ' rpm']);
+    else items.push(['Spindle', thread.rpm + ' rpm ' + (thread.right ? 'M3' : 'M4')]);
   } else if (byId('primitive-as-program').checked) {
     const start = primitiveSettings[templateKey('start')]?.template ?? defaultTemplate('start');
     const {speed, spindle} = DdcsPrimitives.readTemplateCommands(start, ['speed', 'spindle']);
@@ -2015,21 +2056,23 @@ function schedulePrimitiveDiagram() {
     byId('mark-position').textContent = '';
     try {
       const axes = type === 'threadTurn' ? threadAxes() : undefined;
-      const snippet = DdcsPrimitives.generate(type, inputs, imperial, axes);
-      const source = assembleOperation(type, snippet);
+      const rotary = axisThreadSelected(type) ? DdcsPrimitives.axisThreadProgram(inputs, axes, imperial) : null;
+      const source = rotary?.text ?? assembleOperation(type, DdcsPrimitives.generate(type, inputs, imperial, axes));
       const sourceLines = source.split('\n');
-      const {samples} = DdcsModel.simulate(source, {start: [0, 0, 0], rapid: 200, gap: [0, 0, 0], preload: [1, 1, 1]});
+      const setup = {start: [0, 0, 0], rapid: 200, gap: [0, 0, 0], preload: [1, 1, 1]};
+      const {samples} = rotary ? DdcsModel.simulateAxisThread(rotary, setup) : DdcsModel.simulate(source, setup);
       // Discard the assumed approach from the simulator origin to the first XY point.
       const firstXY = isTurn(type) ? 1 : samples.findIndex(({line}) => /^G0 X/.test(sourceLines[line - 1] || ''));
-      const moves = samples.slice(Math.max(firstXY, 0)).map(({command, line}) =>
-        ({point: axes ? axes.map.map((axis, i) => command[axis] * axes.signs[i]) : command, rapid: /^G0 /.test(sourceLines[line - 1] || ''),
+      const firstPoint = rotary ? samples.findIndex(({line}) => line >= rotary.blocks[1].line) : firstXY;
+      const moves = samples.slice(Math.max(firstPoint, 0)).map(({command, line}) =>
+        ({point: axes ? axes.map.map((axis, i) => command[axis] * axes.signs[i]) : command, rapid: /^(?:; )?G0 /.test(sourceLines[line - 1] || ''),
           positioning: /^G0 X/.test(sourceLines[line - 1] || ''),
           plunge: /^G1 Z/.test(sourceLines[line - 1] || '')}));
       showDrawing();
       if (isTurn(type)) {
         // Draw in the local axial/radial frame, with signed controller directions.
         if (axes) inputs.face = String(DdcsSettings.decimal(inputs.face) * axes.signs[2]);
-        drawTurning(inputs, moves, type === 'threadTurn' ? DdcsPrimitives.threadPlan(type, inputs) : null);
+        drawTurning(inputs, moves, type === 'threadTurn' ? DdcsPrimitives.threadPlan(type, inputs) : null, rotary);
       } else {
         const dimensions = primitiveDimensions(type, inputs, spec.fields, moves);
         const index = sideView ? 1 : 0;
@@ -2311,11 +2354,19 @@ function renderPrimitive() {
   if (milling) lastMill = type;
   if (turn) lastTurn = type;
   const latheThread = type === 'threadTurn';
+  const rotary = axisThreadSelected(type);
+  byId('thread-drive-label').hidden = !latheThread || byId('command-set').value !== 'ddcs';
+  byId('output-options').hidden = rotary;
+  byId('primitive-save-as').hidden = rotary;
+  byId('primitive-insert').textContent = rotary ? 'Simulate A-axis thread' :
+    byId('primitive-as-program').checked ? 'Simulate path' : 'Insert into editor';
   byId('groove-key').hidden = !latheThread;
   byId('cut-key').textContent = latheThread ? 'Tool passes' : 'Cut';
   const axisText = text => latheThread ? threadLabel(text) : text;
   byId('thread-standard').hidden = byId('thread-note').hidden = !isThread(type);
-  byId('thread-note').textContent = latheThread ?
+  byId('thread-note').textContent = rotary ?
+    'DDCS V4.1 · Coordinated Y/A preview. Use Both infeed. RPM sets nominal playback timing. ' +
+    DdcsPrimitives.axisThreadExportReason : latheThread ?
     axisText('LinuxCNC G33 · +X radius, −Z travel. ') + 'Requires an indexed spindle, clear entry and end relief. Right uses M3, left uses M4. Verify tool orientation. Ideal motion only.' :
     'Start with a prepared bore or boss. Measure the cutter and neck. Check reach and end relief. Presets set pitch and remember tool dimensions locally.';
   byId('template-note').textContent = latheThread ?
@@ -2365,7 +2416,7 @@ function renderPrimitive() {
     } else {
       const caption = document.createElement('span');
       caption.className = 'primitive-label';
-      caption.textContent = id === 'stepDown' ? 'Max depth per pass' : axisText(unitText(label));
+      caption.textContent = id === 'stepDown' ? 'Max depth per pass' : rotary && id === 'rpm' ? 'Preview RPM' : axisText(unitText(label));
       wrapper.append(caption, control);
       if (!options) control.inputMode = 'decimal';
     }
@@ -2386,7 +2437,8 @@ function renderPrimitive() {
     field.append(wrapper);
     const help = (isThread(type) && threadHelp[id]) || primitiveHelp[id];
     if (help || id === 'x' || id === 'y') {
-      field.append(makeInfo(axisText(unitText(label)), axisText(unitText(help || '')), id === 'arcOutput' ? 'arcs' : undefined));
+      field.append(makeInfo(axisText(unitText(label)), rotary && id === 'rpm' ?
+        'Nominal playback speed in revolutions per minute. This does not set DDCS feed.' : axisText(unitText(help || '')), id === 'arcOutput' ? 'arcs' : undefined));
     }
     controls.set(id, field);
   }
@@ -2423,9 +2475,11 @@ function rememberPrimitive() {
 function updateCommandSet() {
   refreshProgramAnnotations();
   renderPrimitive();
+  showConfiguration();
 }
 byId('command-set').addEventListener('change', updateCommandSet);
-primitiveType.addEventListener('change', () => { renderPrimitive(); persist(); });
+byId('thread-drive').addEventListener('change', () => { renderPrimitive(); showConfiguration(); persist(); });
+primitiveType.addEventListener('change', () => { renderPrimitive(); showConfiguration(); persist(); });
 for (const event of ['input', 'change']) {
   primitiveFields.addEventListener(event, ({target}) => {
     if (['major', 'minor', 'angle'].includes(target.dataset.primitive) && isThread(primitiveType.value)) {
@@ -2481,6 +2535,10 @@ function generatedPrimitive() {
   const type = primitiveType.value;
   const profile = byId('command-set').value;
   const input = operationInput();
+  if (axisThreadSelected(type)) {
+    const rotary = DdcsPrimitives.axisThreadProgram(input, threadAxes(), imperial);
+    return {type, text: rotary.text, asProgram: true, input, rotary};
+  }
   const asProgram = byId('primitive-as-program').checked;
   const isTemplate = Boolean(DdcsPrimitives.types[type].template);
   const snippet = asProgram && isTemplate ? '' : DdcsPrimitives.generate(type, input, imperial,
@@ -2488,7 +2546,7 @@ function generatedPrimitive() {
   const start = type === 'start' ? input.template : primitiveSettings[templateKey('start')]?.template;
   const end = type === 'end' ? input.template : primitiveSettings[templateKey('end')]?.template;
   if (type === 'threadTurn' && profile === 'ddcs') {
-    throw new Error('LinuxCNC threading requires Generic controller. DDCS threading is not implemented.');
+    throw new Error('LinuxCNC threading requires Generic controller. Select Spindle as A axis for DDCS preview.');
   }
   if (imperial && profile === 'ddcs') throw new Error('The DDCS post vocabulary requires Metric. Choose Generic controller for G20.');
   const text = asProgram ? assembleOperation(type, snippet, start, end) : snippet;
@@ -2498,7 +2556,8 @@ function generatedPrimitive() {
 
 function chooseCutView(type) {
   if (DdcsPrimitives.types[type].template) return;
-  const map = previewAxes()?.map ?? (type === 'threadTurn' ? threadAxes().map : [0, 1, 2]);
+  const map = generated?.thread?.rotary?.axes.map ?? previewAxes()?.map ??
+    (type === 'threadTurn' ? threadAxes().map : [0, 1, 2]);
   const hiddenAxis = map[isTurn(type) ? 1 : 2];
   const view = ['right', 'front', 'top'][hiddenAxis];
   const index = panels.findIndex(panel => panel.select.value === view);
@@ -2510,10 +2569,10 @@ function chooseCutView(type) {
   showActiveView();
 }
 
-function loadGeneratedProgram(type, text, input) {
+function loadGeneratedProgram(type, text, input, rotary) {
   const source = text + '\n\n';
   const origin = DdcsPrimitives.types[type].template ? null : {type, inputs: {}};
-  if (type === 'threadTurn') origin.thread = {input, imperial, source};
+  if (type === 'threadTurn') origin.thread = {input, imperial, source, rotary};
   const prepared = preparePreview(source, origin);
   replaceEditor(source, text.length + 1, origin);
   chooseCutView(type);
@@ -2627,9 +2686,9 @@ byId('sequence-save').addEventListener('click', async () => {
 
 byId('primitive-insert').addEventListener('click', () => {
   try {
-    const {type, text, asProgram, input} = generatedPrimitive();
+    const {type, text, asProgram, input, rotary} = generatedPrimitive();
     if (asProgram) {
-      loadGeneratedProgram(type, text, input);
+      loadGeneratedProgram(type, text, input, rotary);
       return;
     }
     const insertion = DdcsPrimitives.insert(program.value, text, program.selectionStart, type);
@@ -2697,6 +2756,9 @@ async function saveFile(asNew) {
   const status = byId('file-status');
   const programError = byId('program-error');
   try {
+    if (generated?.thread?.rotary || content.includes(DdcsPrimitives.axisThreadMarker)) {
+      throw new Error(DdcsPrimitives.axisThreadExportReason);
+    }
     DdcsModel.validateCommands(content, byId('command-set').value === 'ddcs');
   } catch (error) {
     programError.textContent = error.message;
@@ -2729,7 +2791,8 @@ async function savePrimitive(asNew) {
     if (revision === primitiveRevision) primitiveFileStatus.textContent = message;
   };
   try {
-    const {text} = generatedPrimitive();
+    const {text, rotary} = generatedPrimitive();
+    if (rotary) throw new Error(DdcsPrimitives.axisThreadExportReason);
     const key = primitiveKey();
     const field = byId('primitive-file-name');
     const name = saveName(field.value, primitiveBaseName());
@@ -2747,8 +2810,9 @@ async function savePrimitive(asNew) {
 byId('primitive-save').addEventListener('click', () => savePrimitive(false));
 byId('primitive-save-as').addEventListener('click', () => savePrimitive(true));
 byId('export').addEventListener('click', () => {
-  const rows = result.samples.map(({time, line, command, table}) => [time, line, ...command.map(distance), ...table.map(distance)].join(','));
-  rows.unshift(['time_s', 'line', ...['command', 'table'].flatMap(name => ['x', 'y', 'z'].map(axis => name + '_' + axis + '_' + unit()))].join(','));
+  const rows = result.samples.map(({time, line, command, table, angle}) =>
+    [time, line, ...command.map(distance), ...table.map(distance), ...(result.rotary ? [angle] : [])].join(','));
+  rows.unshift(['time_s', 'line', ...['command', 'table'].flatMap(name => ['x', 'y', 'z'].map(axis => name + '_' + axis + '_' + unit())), ...(result.rotary ? ['command_a_deg'] : [])].join(','));
   downloadText(rows.join('\n') + '\n', 'ddcs-simulation.csv', 'text/csv');
 });
 const configurationType = byId('configuration-type');
@@ -2829,6 +2893,7 @@ function showConfiguration() {
   configurationType.value = type;
   const cam = Boolean(previewAxes());
   configurationInput.value = cam ? 'cam' : 'controller';
+  configurationInput.disabled = Boolean(generated?.thread?.rotary);
   configurationSpindle.value = profile.spindle;
   const fixed = type === 'lathe';
   const movingMount = configurationMount.querySelector('[value="head"]');
@@ -2842,10 +2907,11 @@ function showConfiguration() {
     select.value = signs[index];
     select.parentElement.hidden = turning && index === 1;
   });
-  const posting = turning && generated?.thread?.source === program.value && !cam;
-  configurationSigns.hidden = !cam && !posting;
+  const posting = turning && generated?.thread?.source === program.value && !cam && !generated.thread.rotary;
+  const rotarySetup = turning && axisThreadSelected(primitiveType.value);
+  configurationSigns.hidden = !cam && !posting && !rotarySetup;
   for (const index of [0, 2]) {
-    const label = posting ? (index === 0 ? 'Radial ' : 'Axial ') + letters[map[index]] : 'CAM ' + letters[index];
+    const label = posting || rotarySetup ? (index === 0 ? 'Radial ' : 'Axial ') + letters[map[index]] : 'CAM ' + letters[index];
     camSigns[index].parentElement.firstChild.data = label + ' direction';
   }
   byId('configuration-name').textContent = ' · ' + CncLayouts.presets[type].label;
@@ -2854,7 +2920,8 @@ function showConfiguration() {
   const note = byId('preview-axes');
   const postedThread = generated?.thread && !cam;
   note.hidden = !cam && !postedThread;
-  note.textContent = cam ? 'CAM ' + mapping : postedThread ? 'Thread · posted axes' : '';
+  note.textContent = cam ? 'CAM ' + mapping : generated?.thread?.rotary ?
+    'Thread · absolute Y/A' : postedThread ? 'Thread · posted axes' : '';
   const spindleNote = (cam || posting) && letters[map[2]] !== profile.spindle ?
     ' The axial slide uses ' + letters[map[2]] + ', while the spindle points along ' + profile.spindle + '.' : '';
   const stock = turning ? (type === 'lathe' ? 'Workpiece rotates on the fixed headstock.' :
@@ -2870,7 +2937,7 @@ function applyConfiguration(updateView = false, changeAxes = updateView) {
   if (changeAxes && primitiveType.value === 'threadTurn') renderPrimitive();
   const thread = generated?.thread;
   // Only rebuild pristine generator output. Never rewrite an opened file or edits.
-  if (changeAxes && thread && program.value === thread.source) {
+  if (changeAxes && thread && !thread.rotary && program.value === thread.source) {
     const snippet = DdcsPrimitives.generate('threadTurn', thread.input, thread.imperial, threadAxes());
     const source = DdcsPrimitives.assemble(snippet, (thread.imperial ? 'G20' : 'G21') + '\nG90\nG54') + '\n\n';
     generated = {...generated, inputs: {}, thread: {...thread, source}};

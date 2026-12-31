@@ -174,6 +174,49 @@
     return {...values, mill, internal, sign, stock, depth, lead, passes, paths, right: hand === 'Right'};
   }
 
+  const axisThreadExportReason = 'NC export is unavailable. The DDCS mixed linear/rotary F convention and feed have not been verified.';
+  const axisThreadMarker = 'DDCS A-axis thread preview only';
+
+  function axisThreadProgram(input, axes, imperial = false) {
+    if (imperial) throw new Error('DDCS threading with axis A requires Metric.');
+    if (!axes?.turning || axes.map[2] !== 1) {
+      throw new Error('Select a turning configuration with axial travel on Y for this DDCS mode.');
+    }
+    const plan = threadPlan('threadTurn', input);
+    if (plan.flank !== 'Both') {
+      throw new Error('Select Both for A-axis threading. Flank infeed shifts the pass start.');
+    }
+    const {map, signs} = axes;
+    const radial = 'XYZ'[map[0]];
+    const clear = signs[0] * (plan.stock - plan.sign * plan.radialGap);
+    const entry = plan.face + signs[2] * plan.approach;
+    const end = plan.face - signs[2] * plan.length;
+    const degreesPerMm = (plan.right ? 1 : -1) * 360 / plan.lead;
+    const angleDelta = (end - entry) * degreesPerMm;
+    if (![entry, end, angleDelta].every(Number.isFinite) || Math.abs(angleDelta) >= 1e12 || entry === end) {
+      throw new Error('The absolute Y/A path is outside the simulator range.');
+    }
+    const rows = ['; ' + axisThreadMarker, '; G21 G90 G54 | mm, absolute positions, A in degrees',
+      '; ' + axisThreadExportReason];
+    const blocks = [];
+    function move(rapid, targets, cut) {
+      const code = rapid ? 'G0' : 'G1';
+      rows.push('; ' + code + ' ' + Object.entries(targets).map(([axis, value]) =>
+        axis + dimension(value, false, 9)).join(' '));
+      blocks.push({targets, cut, line: rows.length, rapid});
+    }
+    for (const cut of plan.paths) {
+      const phase = -(plan.right ? 1 : -1) * signs[2] * cut.start * 360 / plan.starts;
+      move(true, {[radial]: clear});
+      move(true, {Y: entry, A: phase});
+      move(true, {[radial]: signs[0] * cut.radius});
+      move(false, {Y: end, A: phase + angleDelta}, cut);
+    }
+    move(true, {[radial]: clear});
+    move(true, {Y: entry, A: 0});
+    return {text: rows.join('\n'), plan, blocks, axes, entry, degreesPerMm};
+  }
+
   function threadCode(type, input, imperial, axes) {
     const p = threadPlan(type, input);
     const fmt = n => dimension(n, imperial, 9);
@@ -709,7 +752,7 @@
     return source.slice(0, start) + command + '\n' + source.slice(start);
   }
 
-  const primitives = {types, cutterPitches, threadPlan, touchOffset, shiftCoordinate, generate, millingSequence, insert, canRampContour, canStayDown, assemble, templateCommands, readTemplateCommands, editTemplateCommand};
+  const primitives = {types, cutterPitches, threadPlan, axisThreadProgram, axisThreadMarker, axisThreadExportReason, touchOffset, shiftCoordinate, generate, millingSequence, insert, canRampContour, canStayDown, assemble, templateCommands, readTemplateCommands, editTemplateCommand};
   if (typeof module !== 'undefined') module.exports = primitives;
   else globalThis.DdcsPrimitives = primitives;
 }());

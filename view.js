@@ -29,7 +29,8 @@
     if (!b || time === a.time) return a;
     const fraction = (time - a.time) / (b.time - a.time);
     const interpolate = (from, to) => from.map((value, i) => value + fraction * (to[i] - value));
-    return {time, line: b.line, command: interpolate(a.command, b.command), table: interpolate(a.table, b.table)};
+    const angle = a.angle === undefined ? undefined : a.angle + fraction * (b.angle - a.angle);
+    return {time, line: b.line, angle, command: interpolate(a.command, b.command), table: interpolate(a.table, b.table)};
   }
 
   function motionReadout(samples, field) {
@@ -126,7 +127,7 @@
   }
 
   // Local frame: radial, transverse, axial. Distance runs from the face into the work.
-  function threadHelix(plan, advance = 0, activeStart = 0) {
+  function threadHelix(plan, advance = 0, activeStart = 0, rotation = 0) {
     const {length, lead, starts, right, major, minor} = plan;
     const turns = length / lead;
     // At subpixel pitch show the envelope instead of aliasing or allocating unbounded paths.
@@ -136,7 +137,7 @@
     return Array.from({length: starts}, (_, start) => Array.from({length: count + 1}, (_, i) => {
       const distance = length * i / count;
       const angle = (right ? 1 : -1) * 2 * Math.PI *
-        ((advance - distance) / lead + (activeStart - start) / starts);
+        ((advance - distance) / lead + (activeStart - start) / starts) + rotation;
       return [radius * Math.cos(angle), radius * Math.sin(angle), -distance];
     }));
   }

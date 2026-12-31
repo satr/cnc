@@ -192,3 +192,57 @@ test('each start meets the tool at the synchronized advance and extreme pitch st
   near(curves[1][20][0], -5.75 / 2);
   assert.deepEqual(threadHelix({...plan, length: 100000}), []);
 });
+
+test('DDCS A-axis moves preserve signed travel, pitch and unwrapped angles', () => {
+  const {axisThreadProgram} = require('../primitives');
+  const {kinematics, programAxes} = require('../layouts');
+  const {simulateAxisThread} = require('../model');
+  const {atTime} = require('../view');
+  const make = (sign, pitch, length, hand) => axisThreadProgram(
+    {...base, pitch, length, approach: .25, hand, minor: 11.6},
+    programAxes('lathe', kinematics('lathe', {signs: [1, 1, sign]}))
+  );
+  for (const [sign, pitch, length, hand, expected] of [
+    [-1, 1.5, 5.75, 'Right', 1440],
+    [1, 1.5, 5.75, 'Right', -1440],
+    [1, 1.5, 5.75, 'Left', 1440],
+    [-1, 25.4 / 20, 1.02, 'Right', 360]
+  ]) {
+    const program = make(sign, pitch, length, hand);
+    const cut = program.blocks.find(block => block.cut);
+    near(cut.targets.A, expected);
+    assert.deepEqual(Object.keys(cut.targets), ['Y', 'A']);
+    assert.ok(program.text.split('\n').every(line => line.startsWith(';')));
+    assert.doesNotMatch(program.text, /\b(?:M[345]|G3[23]|G76|S\d+)\b/);
+    const {samples} = simulateAxisThread(program, {start: [0, 0, 7], rapid: 200});
+    const index = samples.findIndex(sample => sample.line === cut.line);
+    const before = samples[index - 1], after = samples[index];
+    near(after.time - before.time, Math.abs(expected) / (program.plan.rpm * 6));
+    const quarter = atTime(samples, before.time + (after.time - before.time) / 4);
+    near(quarter.angle, expected / 4);
+    near(quarter.command[1], program.entry + (cut.targets.Y - program.entry) / 4);
+    assert.ok(samples.every(sample => sample.command[2] === 7));
+    assert.equal(samples.at(-1).angle, 0);
+  }
+});
+
+test('DDCS A-axis repeats each start pair and retracts clear before every return', () => {
+  const {axisThreadProgram} = require('../primitives');
+  const axes = {map: [2, 0, 1], signs: [-1, 1, -1], turning: true};
+  const input = {...base, starts: 3, length: 5, approach: 1, face: 2};
+  const {blocks, plan, entry} = axisThreadProgram(input, axes);
+  assert.equal(plan.lead, 3);
+  assert.equal(entry, 1);
+  for (let i = 0; i < plan.paths.length; i++) {
+    const [retract, position, infeed, pass] = blocks.slice(i * 4, i * 4 + 4);
+    assert.deepEqual(retract.targets, {Z: -6.5});
+    assert.deepEqual(position.targets, {Y: 1, A: 120 * pass.cut.start});
+    assert.deepEqual(infeed.targets, {Z: -pass.cut.radius});
+    assert.deepEqual(pass.targets, {Y: 7, A: 720 + position.targets.A});
+  }
+  assert.deepEqual(blocks.at(-2).targets, {Z: -6.5});
+  assert.deepEqual(blocks.at(-1).targets, {Y: 1, A: 0});
+  assert.throws(() => axisThreadProgram(input, axes, true), /Metric/);
+  assert.throws(() => axisThreadProgram(input, {...axes, map: [1, 0, 2]}), /on Y/);
+  assert.throws(() => axisThreadProgram({...input, flank: '+Z flank'}, axes), /Select Both/);
+});
