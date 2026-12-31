@@ -2197,6 +2197,11 @@ function updatePrimitiveFields() {
   if (DdcsPrimitives.types[primitiveType.value].template) return;
   const values = primitiveInput();
   const type = primitiveType.value;
+  if (isThread(type)) {
+    const left = values.hand === 'Left';
+    byId('thread-tightening-label').textContent = left ? 'Tighten counterclockwise' : 'Tighten clockwise';
+    byId('thread-tightening-arrow').setAttribute('transform', left ? 'translate(28 0) scale(-1 1)' : '');
+  }
   const canLink = DdcsPrimitives.canStayDown(type, values);
   const stayDown = values.retractBetween === false && canLink;
   for (const control of primitiveFields.querySelectorAll('[data-primitive]')) {
@@ -2460,6 +2465,7 @@ function renderPrimitive() {
   if (milling) lastMill = type;
   if (turn) lastTurn = type;
   const latheThread = type === 'threadTurn';
+  byId('thread-tightening').hidden = !isThread(type);
   const rotary = axisThreadSelected(type);
   byId('thread-drive-label').hidden = !latheThread || byId('command-set').value !== 'ddcs';
   byId('output-options').hidden = rotary;
