@@ -1438,30 +1438,84 @@ const isTurn = type => type === 'turning' || type === 'threadTurn';
 const isThread = type => type === 'threadMill' || type === 'threadTurn';
 const axisThreadSelected = type => type === 'threadTurn' && byId('command-set').value === 'ddcs' &&
   byId('thread-drive').value === 'axis-a';
-const rotaryFeedInputs = Object.entries(DdcsPrimitives.axisThreadFeeds).map(([key, {label, preview}]) => {
+const rotaryFeedLabels = {
+  infeed: ['Radial approach (mm/min)', 'Linear speed as the tool approaches the radius for the next pass. Choose it for the tool and setup.'],
+  retract: ['Radial retract (mm/min)', 'Linear speed as the tool moves to clearance before a return.'],
+  axial: ['Y positioning (mm/min)', 'Speed when Y moves by itself. Fill from RPM uses the nominal speed of Y during threading.'],
+  rotary: ['A positioning (rpm)', 'Spindle speed when A moves by itself. The NC converts rpm to degrees per minute.'],
+  return: ['Y/A return (nominal rpm)', 'Nominal spindle speed for the coordinated return after radial retraction. The actual speed depends on DDCS settings and the return path.']
+};
+const rpmFields = new Set(['rotary', 'return']);
+const rotaryFeedInputs = Object.entries(DdcsPrimitives.axisThreadFeeds).map(([key, {preview}]) => {
+  const [label, help] = rotaryFeedLabels[key];
+  const field = document.createElement('div');
+  field.className = 'primitive-field';
   const wrapper = document.createElement('label');
-  wrapper.textContent = label;
+  const caption = document.createElement('span');
+  caption.className = 'primitive-label';
+  caption.textContent = label;
   const input = document.createElement('input');
   input.type = 'text';
   input.inputMode = 'decimal';
-  input.placeholder = String(preview);
-  input.value = typeof primitiveSettings.threadTurn?.ddcsFeeds?.[key] === 'string' ?
-    primitiveSettings.threadTurn.ddcsFeeds[key] : '';
-  wrapper.append(input);
-  byId('axis-thread-feeds').append(wrapper);
-  input.addEventListener('input', () => {
-    const ddcsFeeds = Object.fromEntries(rotaryFeedInputs.map(([id, field]) => [id, field.value]));
-    primitiveSettings.threadTurn = {...primitiveSettings.threadTurn, ddcsFeeds};
-    clearPrimitiveMessages();
-    schedulePrimitiveDiagram();
-    persist();
-  });
-  return [key, input];
+  input.required = true;
+  const rotary = rpmFields.has(key);
+  input.placeholder = String(rotary ? preview / 360 : preview);
+  const saved = primitiveSettings.threadTurn?.ddcsFeeds?.[key];
+  const stored = typeof saved === 'string' ? saved : '';
+  input.value = rotary && stored && Number.isFinite(Number(stored)) ? CncUnits.format(Number(stored) / 360, 12) : stored;
+  const shown = input.value;
+  wrapper.append(caption, input);
+  field.append(wrapper, makeInfo(label, help));
+  byId('axis-thread-feeds').append(field);
+  input.addEventListener('input', updateRotaryFeedSettings);
+  const read = () => {
+    const raw = input.value.trim().replace(',', '.');
+    if (!rotary || !raw || !/^\d*\.?\d+$/.test(raw)) return raw;
+    if (input.value === shown) return stored;
+    return CncUnits.format(Number(raw) * 360, 9);
+  };
+  return [key, input, read];
+});
+
+function readRotaryFeeds() {
+  return Object.fromEntries(rotaryFeedInputs.map(([key, , read]) => [key, read()]));
+}
+
+function updateRotaryFeedSettings() {
+  primitiveSettings.threadTurn = {...primitiveSettings.threadTurn, ddcsFeeds: readRotaryFeeds()};
+  updateRotaryFeedCount();
+  clearPrimitiveMessages();
+  schedulePrimitiveDiagram();
+  persist();
+}
+
+function updateRotaryFeedCount() {
+  const filled = rotaryFeedInputs.filter(([, field]) => field.value.trim()).length;
+  byId('axis-thread-feed-count').textContent = filled + '/' + rotaryFeedInputs.length + ' filled';
+}
+
+byId('axis-thread-use-rpm').addEventListener('click', () => {
+  const message = byId('axis-thread-feed-message');
+  try {
+    const {rpm, lead} = DdcsPrimitives.threadPlan('threadTurn', operationInput());
+    const suggested = {axial: lead * rpm, rotary: rpm, return: rpm};
+    let filled = 0;
+    for (const [key, input] of rotaryFeedInputs) {
+      if (!input.value.trim() && Object.hasOwn(suggested, key)) {
+        input.value = CncUnits.format(suggested[key], 9);
+        filled++;
+      }
+    }
+    updateRotaryFeedSettings();
+    message.textContent = filled ?
+      'Filled from nominal RPM. Check the positioning and return speeds for your setup.' : 'The Y and A fields already have values.';
+  } catch (error) {
+    message.textContent = error.message;
+  }
 });
 
 function generateAxisThread(input, axes) {
-  const feeds = Object.fromEntries(rotaryFeedInputs.map(([key, field]) => [key, field.value]));
-  return DdcsPrimitives.axisThreadProgram(input, axes, imperial, feeds);
+  return DdcsPrimitives.axisThreadProgram(input, axes, imperial, readRotaryFeeds());
 }
 
 function axisThreadLimitNote(program) {
@@ -2418,7 +2472,8 @@ function renderPrimitive() {
   byId('thread-drive-label').hidden = !latheThread || byId('command-set').value !== 'ddcs';
   byId('output-options').hidden = rotary;
   byId('axis-thread-test-options').hidden = !rotary;
-  byId('primitive-save-as').textContent = rotary ? 'Save test NC…' : 'Save As';
+  byId('primitive-save-as').textContent = rotary ? 'Save NC…' : 'Save As';
+  if (rotary) updateRotaryFeedCount();
   byId('primitive-insert').textContent = rotary ? 'Simulate A-axis thread' :
     byId('primitive-as-program').checked ? 'Simulate path' : 'Insert into editor';
   byId('groove-key').hidden = !latheThread;
@@ -2477,7 +2532,9 @@ function renderPrimitive() {
     } else {
       const caption = document.createElement('span');
       caption.className = 'primitive-label';
-      caption.textContent = id === 'stepDown' ? 'Max depth per pass' : rotary && id === 'rpm' ? 'Nominal spindle RPM' : axisText(unitText(label));
+      caption.textContent = id === 'stepDown' ? 'Max depth per pass' : rotary && id === 'rpm' ? 'Nominal spindle RPM' :
+        rotary && id === 'radialStep' ? 'Radial depth per pass' :
+        rotary && id === 'flank' ? 'Thread flank' : axisText(unitText(label));
       wrapper.append(caption, control);
       if (!options) control.inputMode = 'decimal';
     }
@@ -2854,7 +2911,13 @@ async function savePrimitive(asNew) {
   try {
     const {text, rotary} = generatedPrimitive();
     if (rotary) {
-      if (rotary.missingFeeds.length) byId('axis-thread-test-options').open = true;
+      if (rotary.missingFeeds.length) {
+        const options = byId('axis-thread-test-options');
+        options.open = true;
+        if (compact.matches) showOperationPreview(false);
+        byId('axis-thread-feed-message').textContent = 'Fill the remaining fields to save NC.';
+        rotaryFeedInputs.find(([, input]) => !input.value.trim())?.[1].focus();
+      }
       const trial = DdcsPrimitives.axisThreadTestNc(rotary);
       await writeNcFile(trial + '\n', undefined, saveName('', 'ddcs-ya-dry-run', '.nc'), report);
       return;

@@ -632,3 +632,8 @@ footer a { color: inherit; }
 
 .thread-key { color: var(--purple); }
 #turning-view .groove { fill: none; stroke: var(--purple); stroke-linecap: round; }
+
+#axis-thread-feeds .primitive-field label { display: grid; gap: .2rem; }
+#axis-thread-feeds input { box-sizing: border-box; width: 100%; }
+#axis-thread-use-rpm { margin-top: .5rem; }
+#axis-thread-feed-message:empty { display: none; }

@@ -9,7 +9,7 @@
       if (localStorage.getItem('cnc-theme') === 'dark') document.documentElement.dataset.theme = 'dark';
     } catch { /* Use the light theme when storage is disabled. */ }
   </script>
-  <link rel="stylesheet" href="style.css?v=helix">
+  <link rel="stylesheet" href="style.css?v=ddcs-feed-rpm">
   <script defer src="units.js?v=units"></script>
   <script defer src="model.js?v=ddcs-thread-feeds"></script>
   <script defer src="view.js?v=rotary-metrics"></script>
@@ -18,7 +18,7 @@
   <script defer src="machine.js?v=machine-profiles"></script>
   <script defer src="physics.js?v=long-physics"></script>
   <script defer src="layouts.js?v=generated-axes"></script>
-  <script defer src="ui.js?v=ddcs-thread-feeds"></script>
+  <script defer src="ui.js?v=ddcs-feed-rpm"></script>
 </head>
 <body>
   <dialog id="use-disclaimer" aria-labelledby="use-disclaimer-title" aria-describedby="use-disclaimer-description">
@@ -91,6 +91,15 @@
             <label hidden>Threads per inch<input id="custom-tpi" type="text" inputmode="decimal"></label>
           </div>
           <div id="primitive-fields"></div>
+          <details id="axis-thread-test-options" class="fold" open hidden>
+            <summary>DDCS positioning and return feeds <output id="axis-thread-feed-count"></output></summary>
+            <p>All five fields are required for NC export. Grey values are used for preview only.</p>
+            <div id="axis-thread-feeds" class="primitive-group-grid"></div>
+            <button type="button" id="axis-thread-use-rpm">Fill blank Y/A fields from spindle RPM</button>
+            <p id="axis-thread-feed-message" role="status"></p>
+            <p>On DDCS, set Speed Selection (#101) to <strong>G-code</strong> (value 0).</p>
+            <p id="axis-thread-limit" hidden></p>
+          </details>
           <details id="touch-panel" class="fold">
             <summary>XY zero · edge touch <output id="touch-summary">Tool center</output></summary>
             <p>Where was the cutter center when its edge touched each marked line and the axis read zero?</p>
@@ -139,12 +148,6 @@
           </figure>
           <div class="output-panel">
             <div id="preview-stats"></div>
-            <details id="axis-thread-test-options" class="fold" hidden>
-              <summary>DDCS positioning and return feeds</summary>
-              <div id="axis-thread-feeds" class="primitive-group-grid"></div>
-              <p>Enter all five feeds before saving NC. Placeholder values are for preview. DDCS must use program feed (#101 = 0).</p>
-              <p id="axis-thread-limit" hidden></p>
-            </details>
             <div class="primary-actions">
               <button id="primitive-insert" class="primary" type="button">Simulate path</button>
               <button id="primitive-save-as" type="button">Save As</button>
