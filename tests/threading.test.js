@@ -261,3 +261,22 @@ test('rotary readings preserve degrees, signed derivatives and linear XYZ magnit
   const linear = motionReadout(samples.map(({angle, ...sample}) => sample), 'command');
   assert.deepEqual(linear(.75).position, [2.25, 0, 0, 2.25]);
 });
+
+test('DDCS test NC uses explicit feed and preserves every absolute rotary target', () => {
+  const {axisThreadProgram, axisThreadTestNc} = require('../primitives');
+  const program = axisThreadProgram({...base, pitch: 1.5, approach: 1, length: 5},
+    {map: [0, 2, 1], signs: [1, 1, -1], turning: true});
+  for (const feed of ['', '0', '-1', 'Infinity', '12e2', '12\nM3']) {
+    assert.throws(() => axisThreadTestNc(program, feed), /positive decimal test F/);
+  }
+  const lines = axisThreadTestNc(program, '12,5').split('\n');
+  assert.deepEqual(lines.slice(1, 4), ['G21', 'G90', 'G54']);
+  assert.equal(lines.at(-1), 'M30');
+  assert.ok(lines.slice(4, -1).every(line => /^G1 [XYZA0-9. -]+ F12\.5$/.test(line)));
+  assert.equal(lines[4], 'G1 X6.5 F12.5');
+  assert.equal(lines[5], 'G1 Y-1 A0 F12.5');
+  assert.equal(lines[7], 'G1 Y5 A1440 F12.5');
+  assert.equal(lines[8], 'G1 X6.5 F12.5');
+  assert.equal(lines.at(-2), 'G1 Y-1 A0 F12.5');
+  assert.doesNotMatch(lines.join('\n'), /\b(?:M[345]|S\d+|G0|G33)\b/);
+});

@@ -86,7 +86,9 @@ Select **DDCS V4.1 Fusion 360 post-processor**, a turning configuration with Y t
 
 Each cutting pass uses one coordinated G1 block. Angular travel is 360 degrees times the signed Y travel divided by lead. A right-hand thread uses increasing A for increasing Y in the preview convention. The left-hand thread reverses that relationship. Lead equals pitch times starts. For example, 6 mm of travel at 1.5 mm per revolution spans four revolutions. The preview includes any entry gap in the synchronized travel. Starts are spaced evenly in angle. The tool retracts radially before returning to the next start position and angle.
 
-**Simulation only.** The editor displays commented blocks, and CSV export includes the commanded A angle. The simulator derives nominal playback timing from **Preview RPM**, including ideal rotary return timing. It does not derive DDCS F or model the drive response. NC export is disabled until mixed-axis feed is verified. No spindle speed or direction commands are emitted.
+The simulator uses **Preview RPM** for nominal timing and exports the commanded angle in its CSV. The editor displays commented preview blocks.
+
+For an unloaded controller test, enter a raw **DDCS test F** and choose **Save test NC…**. The exporter uses G21, G90 and G54, writes Y and A in the same block for each synchronized pass, and ends with M30. Every move uses G1 at the entered F, including approach and return. The field starts blank each session. Verify work zero, travel and clearances for the whole path and confirm the controller uses the program F. See [the DDCS V4.1 manual](https://variometrum.hu/pdf/ddcs-v41-user-manual-english-v1-20230109.pdf).
 
 An operator's unloaded DDCS V4.1 test on firmware 2025-04-04-012-NOR confirmed coordinated Y/A motion and return to a physical spindle mark. Mixed-axis F, cutting under load and phase repeatability across full passes still require measurement.
 

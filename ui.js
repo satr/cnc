@@ -985,7 +985,7 @@ function presentPreview(preview, machine, mechanics, plannedTime) {
   const estimate = result.samples.at(-1).time.toFixed(2);
   byId('program-label').textContent = program.value === program.defaultValue ? 'Example' : '';
   byId('status').textContent = result.rotary ?
-    'DDCS A-axis · Nominal timing from preview RPM. NC export blocked until mixed-axis feed is verified.' : result.thread ? 'G33 · The tool moves straight as the work turns. Ideal motion only.' : result.synchronized ? 'G33 · Ideal axis motion only. Spindle index, acceleration and physics omitted.' :
+    'DDCS A-axis · Nominal timing from preview RPM. Export test NC from Generate.' : result.thread ? 'G33 · The tool moves straight as the work turns. Ideal motion only.' : result.synchronized ? 'G33 · Ideal axis motion only. Spindle index, acceleration and physics omitted.' :
     result.physicsPending ? 'Running experimental physics simulation…' :
     result.physicsError ? 'Calculated motion available · ' + result.physicsError :
     result.physics ? 'Program loaded · Experimental physics simulation' : machine ? 'Program loaded · Machine timing' : 'Program loaded.';
@@ -2372,7 +2372,8 @@ function renderPrimitive() {
   const rotary = axisThreadSelected(type);
   byId('thread-drive-label').hidden = !latheThread || byId('command-set').value !== 'ddcs';
   byId('output-options').hidden = rotary;
-  byId('primitive-save-as').hidden = rotary;
+  byId('axis-thread-test-options').hidden = !rotary;
+  byId('primitive-save-as').textContent = rotary ? 'Save test NC…' : 'Save As';
   byId('primitive-insert').textContent = rotary ? 'Simulate A-axis thread' :
     byId('primitive-as-program').checked ? 'Simulate path' : 'Insert into editor';
   byId('groove-key').hidden = !latheThread;
@@ -2380,8 +2381,7 @@ function renderPrimitive() {
   const axisText = text => latheThread ? threadLabel(text) : text;
   byId('thread-standard').hidden = byId('thread-note').hidden = !isThread(type);
   byId('thread-note').textContent = rotary ?
-    'DDCS V4.1 · Coordinated Y/A preview. Use Both infeed. RPM sets nominal playback timing. ' +
-    DdcsPrimitives.axisThreadExportReason : latheThread ?
+    'DDCS V4.1 · Use Both infeed. Preview RPM estimates playback time. Test NC uses the F you enter.' : latheThread ?
     axisText('LinuxCNC G33 · +X radius, −Z travel. ') + 'Requires an indexed spindle, clear entry and end relief. Right uses M3, left uses M4. Verify tool orientation. Ideal motion only.' :
     'Start with a prepared bore or boss. Measure the cutter and neck. Check reach and end relief. Presets set pitch and remember tool dimensions locally.';
   byId('template-note').textContent = latheThread ?
@@ -2807,7 +2807,11 @@ async function savePrimitive(asNew) {
   };
   try {
     const {text, rotary} = generatedPrimitive();
-    if (rotary) throw new Error(DdcsPrimitives.axisThreadExportReason);
+    if (rotary) {
+      const trial = DdcsPrimitives.axisThreadTestNc(rotary, byId('axis-thread-test-feed').value);
+      await writeNcFile(trial + '\n', undefined, saveName('', 'ddcs-ya-dry-run', '.nc'), report);
+      return;
+    }
     const key = primitiveKey();
     const field = byId('primitive-file-name');
     const name = saveName(field.value, primitiveBaseName());
@@ -2822,6 +2826,7 @@ async function savePrimitive(asNew) {
     if (error.name !== 'AbortError') report(error.message);
   }
 }
+byId('axis-thread-test-feed').addEventListener('input', clearPrimitiveMessages);
 byId('primitive-save').addEventListener('click', () => savePrimitive(false));
 byId('primitive-save-as').addEventListener('click', () => savePrimitive(true));
 byId('export').addEventListener('click', () => {

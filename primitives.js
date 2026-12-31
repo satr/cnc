@@ -174,8 +174,12 @@
     return {...values, mill, internal, sign, stock, depth, lead, passes, paths, right: hand === 'Right'};
   }
 
-  const axisThreadExportReason = 'NC export is unavailable. The DDCS mixed linear/rotary F convention and feed have not been verified.';
+  const axisThreadExportReason = 'Export the NC test program from Generate using a manually entered F.';
   const axisThreadMarker = 'DDCS A-axis thread preview only';
+
+  function axisThreadWords(targets) {
+    return Object.entries(targets).map(([axis, value]) => axis + dimension(value, false, 9)).join(' ');
+  }
 
   function axisThreadProgram(input, axes, imperial = false) {
     if (imperial) throw new Error('DDCS threading with axis A requires Metric.');
@@ -201,8 +205,7 @@
     const blocks = [];
     function move(rapid, targets, cut) {
       const code = rapid ? 'G0' : 'G1';
-      rows.push('; ' + code + ' ' + Object.entries(targets).map(([axis, value]) =>
-        axis + dimension(value, false, 9)).join(' '));
+      rows.push('; ' + code + ' ' + axisThreadWords(targets));
       blocks.push({targets, cut, line: rows.length, rapid});
     }
     for (const cut of plan.paths) {
@@ -215,6 +218,16 @@
     move(true, {[radial]: clear});
     move(true, {Y: entry, A: 0});
     return {text: rows.join('\n'), plan, blocks, axes, entry, degreesPerMm};
+  }
+
+  function axisThreadTestNc(program, rawFeed) {
+    const feed = String(rawFeed ?? '').trim().replace(',', '.');
+    if (!/^(?:\d{1,9}(?:\.\d{0,9})?|\.\d{1,9})$/.test(feed) || Number(feed) <= 0) {
+      throw new Error('Enter a positive decimal test F for DDCS Y/A.');
+    }
+    const word = ' F' + dimension(Number(feed), false, 9);
+    return ['; DDCS V4.1 Y/A unloaded test', 'G21', 'G90', 'G54',
+      ...program.blocks.map(({targets}) => 'G1 ' + axisThreadWords(targets) + word), 'M30'].join('\n');
   }
 
   function threadCode(type, input, imperial, axes) {
@@ -752,7 +765,7 @@
     return source.slice(0, start) + command + '\n' + source.slice(start);
   }
 
-  const primitives = {types, cutterPitches, threadPlan, axisThreadProgram, axisThreadMarker, axisThreadExportReason, touchOffset, shiftCoordinate, generate, millingSequence, insert, canRampContour, canStayDown, assemble, templateCommands, readTemplateCommands, editTemplateCommand};
+  const primitives = {types, cutterPitches, threadPlan, axisThreadProgram, axisThreadTestNc, axisThreadMarker, axisThreadExportReason, touchOffset, shiftCoordinate, generate, millingSequence, insert, canRampContour, canStayDown, assemble, templateCommands, readTemplateCommands, editTemplateCommand};
   if (typeof module !== 'undefined') module.exports = primitives;
   else globalThis.DdcsPrimitives = primitives;
 }());

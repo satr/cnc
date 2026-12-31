@@ -22,7 +22,7 @@ Start a previewable program with `G21` (mm) or `G20` (inches), followed by `G90`
 | `G32`, `G33`, `G73`, `G74`, `G76`, `G80`–`G84`, `G98`, `G99`, `M29` | Thread, drill or tap, cancel a cycle, or choose its return level | [Cycles and reference moves](g-code-details.md#cycles-and-reference-moves) |
 | `N`, `%`, `M0`, `M1`, `M2`, `M30`, `M47`, `M98`, `M99` | Number or delimit blocks, stop or end execution, repeat a program, or call and return from a subprogram | [Program flow](g-code-details.md#program-flow) |
 
-The DDCS profile also offers a [simulation-only Y/A thread preview](primitives.md#spindle-as-a-axis-ddcs-v41).
+The DDCS profile also offers a [Y/A thread preview and unloaded-test export](primitives.md#spindle-as-a-axis-ddcs-v41).
 
 Playback supports rapid and feed moves, center-offset arcs, dwell and [axial G33 threading](primitives.md#thread-turning). It reads spindle setup and stop commands for context. It models no spindle or auxiliary output. Other commands in the table are reference entries unless the linked section explicitly describes playback support.
 
