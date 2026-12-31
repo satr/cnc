@@ -636,3 +636,11 @@ footer a { color: inherit; }
 #axis-thread-feeds .primitive-field label { display: grid; gap: .2rem; }
 #axis-thread-feeds input { box-sizing: border-box; width: 100%; }
 #axis-thread-reset-feeds { margin-top: .5rem; }
+
+#axis-thread-feed-selection {
+  border-inline-start: 3px solid var(--orange);
+  background: var(--soft);
+  padding: .5rem .75rem;
+  font-size: .875rem;
+  line-height: 1.45;
+}

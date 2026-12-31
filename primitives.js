@@ -31,7 +31,7 @@
   const cutterPitches = {'Custom': null, 'M2 × 0.4': .4, 'M3 × 0.5': .5};
   const thread = [
     field('side', 'Thread', 'Internal', ['Internal', 'External']),
-    field('hand', 'Hand', 'Right', ['Right', 'Left']),
+    field('hand', 'Thread direction', 'Right', ['Right', 'Left']),
     field('major', 'Major Ø', '10'), field('minor', 'Minor Ø', '8.9'),
     field('pitch', 'Pitch', '1'), field('starts', 'Starts', '1'),
     field('length', 'Thread length', '5'), field('angle', 'Included angle (°)', '60'),

@@ -1594,7 +1594,7 @@ function primitiveInput() {
 }
 const threadHelp = {
   side: 'Internal cuts outward from the prepared minor diameter. External cuts inward from the major diameter.',
-  hand: 'Both hands travel toward −Z. Milling changes orbit direction. Turning changes spindle direction.',
+  hand: 'Looking from the nut toward the bolt, turn the nut clockwise to tighten a right-hand thread. A left-hand thread tightens counterclockwise.',
   preset: 'Choose a pitch or use Custom. Enter the actual cutting diameter separately from the shank diameter.',
   form: 'Count axial rows, not flutes. Multiple rows require one start and tooth spacing equal to the pitch. Set Z at the lowest row.',
   major: 'Largest thread diameter, across external crests or internal roots. Enter the required finished dimensions.',
@@ -2472,9 +2472,10 @@ function renderPrimitive() {
   byId('positioning-key').textContent = rotary ? 'Positioning' : 'Rapid travel';
   byId('cut-key').textContent = latheThread ? 'Tool passes' : 'Cut';
   const axisText = text => latheThread ? threadLabel(text) : text;
-  byId('thread-standard').hidden = byId('thread-note').hidden = !isThread(type);
-  byId('thread-note').textContent = rotary ?
-    'DDCS V4.1 · Use Both infeed. Nominal spindle RPM sets the threading feed. Set positioning and return feeds separately.' : latheThread ?
+  byId('thread-standard').hidden = !isThread(type);
+  byId('axis-thread-feed-selection').hidden = !rotary;
+  byId('thread-note').hidden = !isThread(type) || rotary;
+  byId('thread-note').textContent = latheThread ?
     axisText('LinuxCNC G33 · +X radius, −Z travel. ') + 'Requires an indexed spindle, clear entry and end relief. Right uses M3, left uses M4. Verify tool orientation. Ideal motion only.' :
     'Start with a prepared bore or boss. Measure the cutter and neck. Check reach and end relief. Presets set pitch and remember tool dimensions locally.';
   byId('template-note').textContent = latheThread ?
