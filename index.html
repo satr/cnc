@@ -18,7 +18,7 @@
   <script defer src="machine.js?v=machine-profiles"></script>
   <script defer src="physics.js?v=long-physics"></script>
   <script defer src="layouts.js?v=generated-axes"></script>
-  <script defer src="ui.js?v=ddcs-rpm-section"></script>
+  <script defer src="ui.js?v=ddcs-speed-cap"></script>
 </head>
 <body>
   <dialog id="use-disclaimer" aria-labelledby="use-disclaimer-title" aria-describedby="use-disclaimer-description">
@@ -93,7 +93,7 @@
           <div id="primitive-fields"></div>
           <details id="axis-thread-test-options" class="fold" open hidden>
             <summary>DDCS positioning and return feeds <output id="axis-thread-feed-count"></output></summary>
-            <p>All five fields are required for NC export. Grey values are used for preview only.</p>
+            <p>Set the speeds for moves between cuts. Enter both radial feeds, then enter the Y and A feeds or use the fill button below. Grey values are for preview only. All five fields are required for NC export.</p>
             <div id="axis-thread-feeds" class="primitive-group-grid"></div>
             <button type="button" id="axis-thread-use-rpm">Fill blank Y/A fields from spindle RPM</button>
             <p id="axis-thread-feed-message" role="status"></p>

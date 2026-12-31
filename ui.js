@@ -2585,13 +2585,15 @@ function renderPrimitive() {
       const maximum = document.createElement('li');
       const rotaryLimit = document.createElement('li');
       list.append(maximum, rotaryLimit);
-      limits.append(requested, heading, list);
+      const cap = document.createElement('p');
+      cap.textContent = 'If either limit is below the request, the lower applicable limit (#113 or #117) caps the speed. Actual speed can be lower.';
+      limits.append(requested, heading, list, cap);
       group.append(limits);
       const rpm = controls.get('rpm').querySelector('input');
       const update = () => {
         const value = DdcsSettings.decimal(rpm.value);
         const valid = Number.isFinite(value) && value >= 0.0001 && value <= 100000;
-        heading.hidden = list.hidden = !valid;
+        heading.hidden = list.hidden = cap.hidden = !valid;
         if (!valid) {
           requested.textContent = 'Enter a valid spindle speed to calculate the requested thread feed.';
           return;
