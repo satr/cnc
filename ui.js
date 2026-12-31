@@ -2133,14 +2133,7 @@ function showCutSummary(type, inputs) {
     [drill ? 'Plunge' : 'Feed', diagramNumber(n(drill ? 'plunge' : 'feed')) + ' ' + unit() + '/min']
   ];
   if (type === 'threadTurn') {
-    if (axisThreadSelected(type)) {
-      items.push(['Nominal spindle', thread.rpm + ' rpm']);
-      const limits = byId('axis-thread-controller-limits');
-      const feed = CncUnits.format(thread.rpm * 360);
-      limits.textContent = 'Requested thread feed F' + feed + '. Check Maximum speed (#113) against F' + feed +
-        ' and A axis protection speed (#117) against ' + feed + ' °/min.';
-      limits.hidden = false;
-    }
+    if (axisThreadSelected(type)) items.push(['Nominal spindle', thread.rpm + ' rpm']);
     else items.push(['Spindle', thread.rpm + ' rpm ' + (thread.right ? 'M3' : 'M4')]);
   } else if (byId('primitive-as-program').checked) {
     const start = primitiveSettings[templateKey('start')]?.template ?? defaultTemplate('start');
@@ -2170,7 +2163,6 @@ function schedulePrimitiveDiagram() {
     const message = byId('primitive-diagram-message');
     byId('thread-profile').setAttribute('hidden', '');
     byId('preview-stats').replaceChildren();
-    byId('axis-thread-controller-limits').hidden = true;
     byId('mark-position').textContent = '';
     try {
       const axes = type === 'threadTurn' ? threadAxes() : undefined;
@@ -2477,7 +2469,6 @@ function renderPrimitive() {
   if (turn) lastTurn = type;
   const latheThread = type === 'threadTurn';
   const rotary = axisThreadSelected(type);
-  byId('axis-thread-controller-limits').hidden = true;
   byId('thread-drive-label').hidden = !latheThread || byId('command-set').value !== 'ddcs';
   byId('output-options').hidden = rotary;
   byId('axis-thread-test-options').hidden = !rotary;
@@ -2541,7 +2532,7 @@ function renderPrimitive() {
     } else {
       const caption = document.createElement('span');
       caption.className = 'primitive-label';
-      caption.textContent = id === 'stepDown' ? 'Max depth per pass' : rotary && id === 'rpm' ? 'Nominal spindle RPM' :
+      caption.textContent = id === 'stepDown' ? 'Max depth per pass' : rotary && id === 'rpm' ? 'Spindle speed (rpm)' :
         rotary && id === 'radialStep' ? 'Radial depth per pass' :
         rotary && id === 'flank' ? 'Thread flank' : axisText(unitText(label));
       wrapper.append(caption, control);
@@ -2569,7 +2560,10 @@ function renderPrimitive() {
     }
     controls.set(id, field);
   }
-  for (const {title, ids, fold} of (isThread(type) ? threadGroups : primitiveGroups)) {
+  const groups = rotary ? threadGroups.flatMap(group => group.ids.includes('rpm') ?
+    [{...group, ids: group.ids.filter(id => id !== 'rpm')}, {title: 'Nominal spindle RPM', ids: ['rpm'], spindle: true}] : [group]) :
+    isThread(type) ? threadGroups : primitiveGroups;
+  for (const {title, ids, fold, spindle} of groups) {
     const members = ids.filter(id => controls.has(id));
     if (!members.length) continue;
     const group = document.createElement(fold ? 'details' : 'fieldset');
@@ -2580,6 +2574,37 @@ function renderPrimitive() {
     grid.className = 'primitive-group-grid';
     for (const id of members) grid.append(controls.get(id));
     group.append(legend, grid);
+    if (spindle) {
+      const limits = document.createElement('div');
+      limits.id = 'axis-thread-controller-limits';
+      const requested = document.createElement('p');
+      requested.setAttribute('aria-live', 'polite');
+      const heading = document.createElement('p');
+      heading.textContent = 'Check these DDCS limits to reach the requested speed';
+      const list = document.createElement('ul');
+      const maximum = document.createElement('li');
+      const rotaryLimit = document.createElement('li');
+      list.append(maximum, rotaryLimit);
+      limits.append(requested, heading, list);
+      group.append(limits);
+      const rpm = controls.get('rpm').querySelector('input');
+      const update = () => {
+        const value = DdcsSettings.decimal(rpm.value);
+        const valid = Number.isFinite(value) && value >= 0.0001 && value <= 100000;
+        heading.hidden = list.hidden = !valid;
+        if (!valid) {
+          requested.textContent = 'Enter a valid spindle speed to calculate the requested thread feed.';
+          return;
+        }
+        const feed = CncUnits.format(value * 360);
+        requested.textContent = 'Requested thread feed F' + feed;
+        maximum.textContent = 'Maximum speed (#113) should be at least ' + feed + '.';
+        rotaryLimit.textContent = 'A axis protection speed (#117) should be at least ' + feed + ' degree/min.';
+      };
+      rpm.addEventListener('input', update);
+      rpm.addEventListener('change', update);
+      update();
+    }
     if (title === 'Shape') group.classList.add('shape-settings');
     primitiveFields.append(group);
   }
