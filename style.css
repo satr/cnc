@@ -662,3 +662,7 @@ footer a { color: inherit; }
   color: var(--accent);
 }
 #thread-tightening small { display: block; color: var(--muted); }
+
+#thread-profile :is(.thread-pitch-line, .thread-pitch-guides) { fill: none; stroke: var(--blue); }
+#thread-profile .thread-pitch-guides { stroke-dasharray: 2 2; }
+#primitive-diagram #thread-profile .thread-pitch-label { fill: var(--blue); }

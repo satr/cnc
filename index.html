@@ -9,7 +9,7 @@
       if (localStorage.getItem('cnc-theme') === 'dark') document.documentElement.dataset.theme = 'dark';
     } catch { /* Use the light theme when storage is disabled. */ }
   </script>
-  <link rel="stylesheet" href="style.css?v=thread-tightening">
+  <link rel="stylesheet" href="style.css?v=thread-pitch-guide">
   <script defer src="units.js?v=units"></script>
   <script defer src="model.js?v=ddcs-thread-feeds"></script>
   <script defer src="view.js?v=rotary-metrics"></script>
@@ -18,7 +18,7 @@
   <script defer src="machine.js?v=machine-profiles"></script>
   <script defer src="physics.js?v=long-physics"></script>
   <script defer src="layouts.js?v=generated-axes"></script>
-  <script defer src="ui.js?v=thread-tightening"></script>
+  <script defer src="ui.js?v=thread-pitch-guide"></script>
 </head>
 <body>
   <dialog id="use-disclaimer" aria-labelledby="use-disclaimer-title" aria-describedby="use-disclaimer-description">
@@ -150,7 +150,7 @@
               <text x="348" y="20" text-anchor="end" class="diagram-directions" aria-hidden="true">+X →　+Z ↑</text>
             </svg>
             <svg id="turning-view" hidden viewBox="0 0 360 236" role="img" aria-label="Outside turning path, axial Z and radial X"></svg>
-            <svg id="thread-profile" hidden viewBox="0 0 360 96" role="img"></svg>
+            <svg id="thread-profile" hidden viewBox="0 0 360 136" role="img"></svg>
             <p id="mark-position"></p>
             <div class="primitive-diagram-key"><span class="thread-key" id="groove-key" hidden>Thread groove</span><span class="legend-command" id="cut-key">Cut</span><span class="diagram-rapid" id="positioning-key">Rapid travel</span><span class="diagram-plunge" id="plunge-key">Plunge</span></div>
             <p id="primitive-diagram-message" role="status"></p>

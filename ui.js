@@ -1439,11 +1439,11 @@ const isThread = type => type === 'threadMill' || type === 'threadTurn';
 const axisThreadSelected = type => type === 'threadTurn' && byId('command-set').value === 'ddcs' &&
   byId('thread-drive').value === 'axis-a';
 const rotaryFeedLabels = {
-  infeed: ['Radial approach (mm/min)', 'Linear speed as the tool approaches the radius for the next pass. Choose it for the tool and setup.'],
-  retract: ['Radial retract (mm/min)', 'Linear speed as the tool moves to clearance before a return.'],
+  infeed: ['Radial approach (mm/min)', 'How fast the tool moves toward the part before a cut.'],
+  retract: ['Radial retract (mm/min)', 'How fast the tool moves away from the part after a cut.'],
   axial: ['Y positioning (mm/min)', 'Speed when Y moves by itself with the tool clear.'],
   rotary: ['A positioning (rpm)', 'Spindle speed when A moves by itself. The NC converts rpm to degrees per minute.'],
-  return: ['Y/A return (nominal rpm)', 'Nominal spindle speed for the coordinated return after radial retraction. The actual speed depends on DDCS settings and the return path.']
+  return: ['Y/A return (nominal rpm)', 'How fast the spindle should turn when Y and A go back to the start together.']
 };
 const rpmFields = new Set(['rotary', 'return']);
 const rotaryFeedInputs = Object.entries(DdcsPrimitives.axisThreadFeeds).map(([key, {defaultFeed}]) => {
@@ -1593,24 +1593,24 @@ function primitiveInput() {
     [control.dataset.primitive, control.type === 'checkbox' ? control.checked : readMeasure(control)]));
 }
 const threadHelp = {
-  side: 'Internal cuts outward from the prepared minor diameter. External cuts inward from the major diameter.',
-  hand: 'Looking from the nut toward the bolt, turn the nut clockwise to tighten a right-hand thread. A left-hand thread tightens counterclockwise.',
-  preset: 'Choose a pitch or use Custom. Enter the actual cutting diameter separately from the shank diameter.',
-  form: 'Count axial rows, not flutes. Multiple rows require one start and tooth spacing equal to the pitch. Set Z at the lowest row.',
-  major: 'Largest thread diameter, across external crests or internal roots. Enter the required finished dimensions.',
-  minor: 'Smallest diameter, across internal crests or external roots.',
-  pitch: 'Axial distance between adjacent crests in mm. Lead equals pitch multiplied by starts.',
-  starts: 'Number of separate helices, spaced evenly around the axis.',
-  angle: 'Included angle of the actual V cutting profile. Used for the infeed offset and groove width check.',
-  flank: 'Both feeds straight in. Select +Z or −Z to follow that wall and remove most material from the opposite flank. A full V tool can still touch both sides.',
-  radialStep: 'Maximum radial increase in groove depth per pass. The last pass reaches the specified diameter.',
-  tool: 'Actual diameter across cutting tips. Do not enter the shank diameter.',
-  neck: 'Largest relieved neck diameter entering the cut. Allow radial clearance at full depth.',
-  reach: 'Distance from the bottom cutting row to the first shoulder that cannot enter the cut.',
-  approach: 'Clear distance before the face for synchronization. Additional room is needed for phase offsets.',
-  rpm: 'Fixed spindle speed. Axial speed in mm/min is RPM multiplied by lead.',
-  radialGap: 'Radial clearance from the prepared surface for return travel.',
-  feed: 'Programmed tool-center feed in mm/min. Account for the orbit radius when selecting it.'
+  side: 'Choose External for a bolt or shaft. Choose Internal for a nut or a hole.',
+  hand: 'Look from the nut along the bolt. Turn the nut clockwise to tighten a right-hand thread. A left-hand thread tightens counterclockwise.',
+  preset: 'Choose the pitch marked on your cutter. Choose Custom to enter a different pitch.',
+  form: 'Count rows of cutting teeth along the cutter. With more than one row, use 1 start and a pitch that matches the gap between rows. Set Z at the lowest row.',
+  major: 'The larger diameter of the finished thread. On a bolt, measure across the tips of the thread.',
+  minor: 'The smaller diameter of the finished thread. On a bolt, this is the diameter at the bottom of the grooves.',
+  pitch: 'The distance from one groove to the next along the thread. See the blue Pitch line in the drawing.',
+  starts: 'Use 1 for an ordinary bolt with one groove winding around it. With 2, two grooves start on opposite sides of the bolt. The nut moves two pitches per turn.',
+  angle: 'The angle between the two sides of the V-shaped groove. A standard metric thread uses 60 degrees.',
+  flank: 'Both means the tool moves straight in and cuts both sides of the groove. Choosing one side shifts the tool slightly between passes.',
+  radialStep: 'The deepest the tool can cut into the groove in one pass. A smaller value gives more passes.',
+  tool: 'Measure the diameter across the cutting tips.',
+  neck: 'Measure the widest part of the narrow section that goes into the hole.',
+  reach: 'Measure from the lowest cutting row to the point where the cutter gets too wide to go farther.',
+  approach: 'Extra space before the first full thread. The tool starts moving here.',
+  rpm: 'How many times the spindle turns in one minute.',
+  radialGap: 'How far the tool pulls away from the surface before returning.',
+  feed: 'How fast the center of the cutter moves, in mm per minute.'
 };
 const primitiveHelp = {
   stock: 'Diameter of the cylindrical blank in mm.',
@@ -2078,7 +2078,8 @@ function drawThreadProfile(plan) {
   view.removeAttribute('hidden');
   const axisText = text => plan.mill ? text : threadLabel(text);
   const label = plan.angle + '° · ' + axisText(plan.flank) + ' · ' + plan.starts + ' start' + (plan.starts > 1 ? 's' : '');
-  view.setAttribute('aria-label', 'Ideal V profile, ' + label);
+  const pitchLabel = 'Pitch ' + diagramNumber(plan.pitch) + ' ' + unit();
+  view.setAttribute('aria-label', 'Thread profile, ' + label + '. ' + pitchLabel + ' between neighboring grooves.');
   const scale = Math.min(102 / plan.pitch, 48 / plan.depth);
   const spacing = plan.pitch * scale;
   const half = plan.depth * scale * Math.tan(plan.angle * Math.PI / 360);
@@ -2086,7 +2087,7 @@ function drawThreadProfile(plan) {
   const direction = plan.internal ? -1 : 1;
   const root = top + direction * plan.depth * scale;
   const text = (x, y, value) => svgNode(view, 'text', {x, y, class: 'diagram-annotation'}, value);
-  text(12, 17, axisText('Axial section · +Z →'));
+  text(12, 17, axisText('Thread profile · +Z →'));
   text(188, 17, label);
   let profile = 'M' + (180 - 1.5 * spacing) + ' ' + top;
   for (const x of [180 - spacing, 180, 180 + spacing]) {
@@ -2103,6 +2104,13 @@ function drawThreadProfile(plan) {
     svgNode(view, 'path', {class: 'thread-pass', d: 'M' + (x - width) + ' ' + top +
       ' L' + x + ' ' + y + ' L' + (x + width) + ' ' + top});
   }
+  const left = 180, right = 180 + spacing, lineY = 106;
+  svgNode(view, 'path', {class: 'thread-pitch-guides',
+    d: 'M' + left + ' ' + root + 'V110 M' + right + ' ' + root + 'V110'});
+  svgNode(view, 'path', {class: 'thread-pitch-line',
+    d: 'M' + left + ' ' + lineY + 'H' + right + ' M' + (left - 3) + ' 109l6 -6 M' + (right - 3) + ' 109l6 -6'});
+  svgNode(view, 'text', {x: (left + right) / 2, y: 126, class: 'diagram-annotation thread-pitch-label',
+    'text-anchor': 'middle'}, pitchLabel);
 }
 
 function showCutSummary(type, inputs) {
@@ -2555,7 +2563,7 @@ function renderPrimitive() {
     const help = (isThread(type) && threadHelp[id]) || primitiveHelp[id];
     if (help || id === 'x' || id === 'y') {
       field.append(makeInfo(axisText(unitText(label)), rotary && id === 'rpm' ?
-        'Nominal thread speed. DDCS threading F is 360 times this value. Actual speed depends on controller limits.' : axisText(unitText(help || '')), id === 'arcOutput' ? 'arcs' : undefined));
+        'Set the spindle speed in turns per minute. A full turn is 360 degrees, so DDCS uses this number times 360 for F.' : axisText(unitText(help || '')), id === 'arcOutput' ? 'arcs' : undefined));
     }
     controls.set(id, field);
   }
