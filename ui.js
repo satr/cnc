@@ -1027,7 +1027,7 @@ function threadLabel(text) {
 
 function previewAxes(origin = generated) {
   const {type, profiles} = configuration;
-  if (origin?.thread?.rotary || (origin?.type === 'threadTurn' && !origin.inputs[type])) return undefined;
+  if (origin?.postedAxes || origin?.thread?.rotary || (origin?.type === 'threadTurn' && !origin.inputs[type])) return undefined;
   return CncLayouts.previewAxes(type, profiles[type], origin ? isTurn(origin.type) : undefined, origin?.inputs[type]);
 }
 
@@ -1434,7 +1434,8 @@ byId('preview-operation').addEventListener('click', () => showOperationPreview(t
 
 const processPicker = byId('process');
 const shapeButtons = [...byId('shapes').querySelectorAll('button')];
-const isTurn = type => type === 'turning' || type === 'threadTurn';
+const isPostedTurning = type => type === 'boring' || type === 'turnFace';
+const isTurn = type => type === 'turning' || type === 'threadTurn' || isPostedTurning(type);
 const isThread = type => type === 'threadMill' || type === 'threadTurn';
 const axisThreadSelected = type => type === 'threadTurn' && byId('command-set').value === 'ddcs' &&
   byId('thread-drive').value === 'axis-a';
@@ -2072,6 +2073,43 @@ function drawTurning(inputs, moves, thread, rotary) {
     'Ø' + diagramNumber(n('stock')) + ' → Ø' + diagramNumber(n('finished')) + ' · Length ' + diagramNumber(length) + ' ' + unit());
 }
 
+function drawTurningCut(type, plan, moves) {
+  const {boring, stock, target, clear, face, end, entry} = plan;
+  // A facing sketch shows only the front portion of the stock.
+  const back = boring ? end : end - Math.min(stock * .4, (entry - end) / 2);
+  const radius = boring ? target : clear;
+  const scale = Math.min(290 / (entry - back), 148 / (2 * radius));
+  const axis = 113;
+  const x = z => 180 + (z - (entry + back) / 2) * scale;
+  const y = r => axis - r * scale;
+  const view = turningView;
+  view.replaceChildren();
+  const title = DdcsPrimitives.types[type].label;
+  const directions = threadLabel('+Z →  +X ↑');
+  view.setAttribute('aria-label', title + ' toolpath, ' + directions);
+  svgNode(view, 'text', {x: 12, y: 20, class: 'diagram-label'}, title);
+  svgNode(view, 'text', {x: 348, y: 20, class: 'diagram-directions', 'text-anchor': 'end'}, directions);
+  svgNode(view, 'rect', {class: 'diagram-outline', x: x(back), y: y(stock),
+    width: x(face) - x(back), height: 2 * stock * scale});
+  const profile = boring ? [-target, target].map(r => 'M' + x(end) + ' ' + y(r) + 'H' + x(face)).join(' ') :
+    'M' + x(end) + ' ' + y(stock) + 'V' + y(target);
+  svgNode(view, 'path', {class: 'diagram-level', d: profile});
+  svgNode(view, 'path', {class: 'diagram-level', d: 'M22 ' + axis + 'H338'});
+  const paths = {rapid: [], cut: []};
+  moves.forEach(({rapid, point}, i) => {
+    if (!i) return;
+    const [r, , z] = point;
+    const [priorR, , priorZ] = moves[i - 1].point;
+    paths[rapid ? 'rapid' : 'cut'].push('M' + x(priorZ) + ' ' + y(priorR) + 'L' + x(z) + ' ' + y(r));
+  });
+  for (const [kind, steps] of Object.entries(paths)) {
+    svgNode(view, 'path', {class: 'diagram-' + kind, d: steps.join(' ')});
+  }
+  const caption = boring ? 'Hole Ø' + diagramNumber(2 * stock) + ' → Ø' + diagramNumber(2 * target) + ' ' + unit() :
+    'Remove ' + diagramNumber(plan.depth) + ' ' + unit() + (target ? ' · Stop Ø' + diagramNumber(target * 2) + ' ' + unit() : ' · To center');
+  svgNode(view, 'text', {x: 180, y: 221, class: 'diagram-annotation', 'text-anchor': 'middle'}, caption);
+}
+
 function drawThreadProfile(plan) {
   const view = byId('thread-profile');
   view.replaceChildren();
@@ -2113,7 +2151,7 @@ function drawThreadProfile(plan) {
     'text-anchor': 'middle'}, pitchLabel);
 }
 
-function showCutSummary(type, inputs) {
+function showCutSummary(type, inputs, turningCut) {
   const n = id => DdcsSettings.decimal(inputs[id]);
   const turn = isTurn(type);
   const drill = type === 'holes' && inputs.holeMethod === 'drill';
@@ -2121,9 +2159,14 @@ function showCutSummary(type, inputs) {
   byId('mark-position').textContent = dx || dy ? 'Mark intersection · ' + byId('touch-summary').textContent : '';
   const thread = isThread(type) ? DdcsPrimitives.threadPlan(type, inputs) : null;
   if (thread) drawThreadProfile(thread);
-  const layers = thread ? thread.passes : turn ? Math.ceil((n('stock') - n('finished')) / (2 * n('radialStep'))) :
+  const layers = turningCut ? turningCut.passes : thread ? thread.passes : turn ? Math.ceil((n('stock') - n('finished')) / (2 * n('radialStep'))) :
     Math.ceil(n('depth') / n('stepDown'));
-  const items = thread ? [
+  const items = turningCut ? [
+    turningCut.boring ? ['Final hole diameter', diagramNumber(2 * turningCut.target) + ' ' + unit()] :
+      ['Material removed', diagramNumber(turningCut.depth) + ' ' + unit()],
+    ['Passes', layers],
+    ['Feed', diagramNumber(turningCut.feed) + ' ' + unit() + '/min']
+  ] : thread ? [
     ['Lead', diagramNumber(thread.lead) + ' ' + unit() + '/rev'], ['Radial depth', diagramNumber(thread.depth) + ' ' + unit()],
     ['Starts × passes', thread.starts + ' × ' + layers],
     [axisThreadSelected(type) ? 'Nominal axial speed' : turn ? 'Axial feed' : 'Center feed', diagramNumber(turn ? thread.lead * thread.rpm : thread.feed) + ' ' + unit() + '/min']
@@ -2165,7 +2208,8 @@ function schedulePrimitiveDiagram() {
     byId('preview-stats').replaceChildren();
     byId('mark-position').textContent = '';
     try {
-      const axes = type === 'threadTurn' ? threadAxes() : undefined;
+      const axes = type === 'threadTurn' || isPostedTurning(type) ? threadAxes() : undefined;
+      const turningCut = isPostedTurning(type) ? DdcsPrimitives.turningCutPlan(type, inputs, axes) : null;
       const rotary = axisThreadSelected(type) ? generateAxisThread(inputs, axes) : null;
       const limitNote = byId('axis-thread-limit');
       limitNote.textContent = rotary ? axisThreadLimitNote(rotary) : '';
@@ -2183,7 +2227,9 @@ function schedulePrimitiveDiagram() {
           positioning: /^G0 X/.test(sourceLines[line - 1] || ''),
           plunge: /^G1 Z/.test(sourceLines[line - 1] || '')}));
       showDrawing();
-      if (isTurn(type)) {
+      if (turningCut) {
+        drawTurningCut(type, turningCut, moves);
+      } else if (isTurn(type)) {
         // Draw in the local axial/radial frame, with signed controller directions.
         if (axes) inputs.face = String(DdcsSettings.decimal(inputs.face) * axes.signs[2]);
         drawTurning(inputs, moves, type === 'threadTurn' ? DdcsPrimitives.threadPlan(type, inputs) : null, rotary);
@@ -2192,7 +2238,7 @@ function schedulePrimitiveDiagram() {
         const index = sideView ? 1 : 0;
         drawPrimitiveView(diagramViews[index], [0, index + 1], moves, dimensions);
       }
-      showCutSummary(type, inputs);
+      showCutSummary(type, inputs, turningCut);
       message.textContent = '';
     } catch (error) {
       for (const view of [...diagramViews, turningView]) view.setAttribute('hidden', '');
@@ -2256,6 +2302,26 @@ const threadGroups = [
   {title: 'Position and clearance · mm', fold: true, ids: ['x', 'y', 'surface', 'clearance', 'face', 'approach', 'radialGap']},
   {title: 'Feeds', fold: true, ids: ['feed', 'plunge']}
 ];
+const newTurningGroups = [
+  {title: 'Dimensions · mm', ids: ['stock', 'finished', 'stopDiameter', 'length', 'faceDepth']},
+  {title: 'Cut · mm', ids: ['radialStep', 'axialStep', 'feed']},
+  {title: 'Position and clearance · mm', fold: true, ids: ['face', 'approach', 'radialGap']}
+];
+const newTurningHelp = {
+  boring: {
+    stock: 'The diameter of the hole already in the part. Drill or bore it deep enough for the tool and leave room past the end of the cut.',
+    finished: 'The diameter you want inside the hole.',
+    length: 'The distance to bore from the face into the hole.',
+    radialStep: 'How much farther the tool moves outward on each pass. The diameter grows by twice this amount.',
+    radialGap: 'How far the boring tip moves inward from the starting hole wall on return. Check clearance for the whole bar.'
+  },
+  turnFace: {
+    stopDiameter: 'Leave at 0 to face to the center. Set a larger diameter to stop short, for example when facing around a hole.',
+    faceDepth: 'How much material to remove from the front of the part.',
+    axialStep: 'How much material to remove along the spindle axis on each pass.',
+    radialGap: 'How far the tip starts outside the stock before each pass.'
+  }
+};
 const primitiveGroups = [
   {title: 'Shape', ids: ['mode', 'lineMode', 'holeMethod', 'layout', 'contourSide']},
   {title: 'Dimensions · mm', ids: ['x', 'y', 'endX', 'endY', 'w', 'h', 'radius', 'angle', 'sweep', 'count', 'holeDiameter', 'stock', 'finished', 'length', 'face']},
@@ -2485,7 +2551,8 @@ function renderPrimitive() {
   byId('groove-key').hidden = !latheThread;
   byId('positioning-key').textContent = rotary ? 'Positioning' : 'Rapid travel';
   byId('cut-key').textContent = latheThread ? 'Tool passes' : 'Cut';
-  const axisText = text => latheThread ? threadLabel(text) : text;
+  const postedTurning = isPostedTurning(type);
+  const axisText = text => latheThread || postedTurning ? threadLabel(text) : text;
   byId('thread-standard').hidden = !isThread(type);
   byId('axis-thread-feed-selection').hidden = !rotary;
   byId('thread-note').hidden = !isThread(type) || rotary;
@@ -2498,7 +2565,12 @@ function renderPrimitive() {
   processPicker.value = template ? 'templates' : turn ? 'turn' : 'mill';
   primitiveType.hidden = !template;
   for (const option of primitiveType.options) option.hidden = !DdcsPrimitives.types[option.value].template;
-  byId('turning-note').hidden = type !== 'turning';
+  const turningNote = byId('turning-note');
+  turningNote.hidden = type !== 'turning' && !postedTurning;
+  turningNote.textContent = type === 'boring' ?
+    axisText('Bore a prepared hole. X is radius and cutting goes toward −Z. Check the starting path and clearance for the boring bar.') :
+    type === 'turnFace' ? axisText('Skim the front face. X is radius and depth goes toward −Z. Start from a clear position.') :
+    'Outside turning · X is the radius in mm. The cut runs from the face toward −Z. Assumes a clear approach from outside the stock.';
   byId('plunge-key').hidden = turn;
   byId('preview-operation').textContent = template ? 'Program options' : 'Preview & save';
   byId('shapes').hidden = Boolean(template);
@@ -2560,7 +2632,7 @@ function renderPrimitive() {
       wrapper.append(note);
     }
     field.append(wrapper);
-    const help = (isThread(type) && threadHelp[id]) || primitiveHelp[id];
+    const help = newTurningHelp[type]?.[id] || (isThread(type) && threadHelp[id]) || primitiveHelp[id];
     if (help || id === 'x' || id === 'y') {
       field.append(makeInfo(axisText(unitText(label)), rotary && id === 'rpm' ?
         'Set the spindle speed in turns per minute. A full turn is 360 degrees, so DDCS uses this number times 360 for F.' : axisText(unitText(help || '')), id === 'arcOutput' ? 'arcs' : undefined));
@@ -2569,7 +2641,7 @@ function renderPrimitive() {
   }
   const groups = rotary ? threadGroups.flatMap(group => group.ids.includes('rpm') ?
     [{...group, ids: group.ids.filter(id => id !== 'rpm')}, {title: 'Nominal spindle RPM', ids: ['rpm'], spindle: true}] : [group]) :
-    isThread(type) ? threadGroups : primitiveGroups;
+    isThread(type) ? threadGroups : postedTurning ? newTurningGroups : primitiveGroups;
   for (const {title, ids, fold, spindle} of groups) {
     const members = ids.filter(id => controls.has(id));
     if (!members.length) continue;
@@ -2689,6 +2761,9 @@ function assembleOperation(type, snippet, start, end) {
   if (snippet && DdcsPrimitives.readTemplateCommands(start, ['units']).units !== unitCode()) {
     throw new Error('Generated moves require ' + unitCode() + ' in the start template.');
   }
+  if (isPostedTurning(type) && DdcsPrimitives.readTemplateCommands(start, ['positioning']).positioning !== 'G90') {
+    throw new Error('Turning operations require G90 in the start template.');
+  }
   return DdcsPrimitives.assemble(snippet, start, end);
 }
 
@@ -2703,7 +2778,7 @@ function generatedPrimitive() {
   const asProgram = byId('primitive-as-program').checked;
   const isTemplate = Boolean(DdcsPrimitives.types[type].template);
   const snippet = asProgram && isTemplate ? '' : DdcsPrimitives.generate(type, input, imperial,
-    type === 'threadTurn' ? threadAxes() : undefined);
+    type === 'threadTurn' || isPostedTurning(type) ? threadAxes() : undefined);
   const start = type === 'start' ? input.template : primitiveSettings[templateKey('start')]?.template;
   const end = type === 'end' ? input.template : primitiveSettings[templateKey('end')]?.template;
   if (type === 'threadTurn' && profile === 'ddcs') {
@@ -2717,8 +2792,8 @@ function generatedPrimitive() {
 
 function chooseCutView(type) {
   if (DdcsPrimitives.types[type].template) return;
-  const map = generated?.thread?.rotary?.axes.map ?? previewAxes()?.map ??
-    (type === 'threadTurn' ? threadAxes().map : [0, 1, 2]);
+  const map = generated?.postedAxes?.map ?? generated?.thread?.rotary?.axes.map ?? previewAxes()?.map ??
+    (type === 'threadTurn' || isPostedTurning(type) ? threadAxes().map : [0, 1, 2]);
   const hiddenAxis = map[isTurn(type) ? 1 : 2];
   const view = ['right', 'front', 'top'][hiddenAxis];
   const index = panels.findIndex(panel => panel.select.value === view);
@@ -2734,6 +2809,7 @@ function loadGeneratedProgram(type, text, input, rotary) {
   const source = text + '\n\n';
   const origin = DdcsPrimitives.types[type].template ? null : {type, inputs: {}};
   if (type === 'threadTurn') origin.thread = {input, imperial, source, rotary};
+  if (isPostedTurning(type)) origin.postedAxes = threadAxes();
   const prepared = preparePreview(source, origin);
   replaceEditor(source, text.length + 1, origin);
   chooseCutView(type);
@@ -2858,9 +2934,12 @@ byId('primitive-insert').addEventListener('click', () => {
       if (DdcsPrimitives.readTemplateCommands(prefix, ['units']).units !== unitCode()) {
         throw new Error('Set ' + unitCode() + ' before inserting a ' + unit() + ' snippet.');
       }
+      if (isPostedTurning(type) && DdcsPrimitives.readTemplateCommands(prefix, ['positioning']).positioning !== 'G90') {
+        throw new Error('Set G90 before inserting this turning snippet.');
+      }
     }
-    if (type === 'threadTurn' && previewAxes()) {
-      throw new Error('Thread snippets use controller axes. Select Posted controller axes before inserting.');
+    if ((type === 'threadTurn' || isPostedTurning(type)) && previewAxes()) {
+      throw new Error('This turning snippet uses controller axes. Select Posted controller axes before inserting.');
     }
     replaceEditor(insertion.text, insertion.caret);
     byId('program-panel').open = true;
@@ -3058,7 +3137,7 @@ function showConfiguration() {
   configurationType.value = type;
   const cam = Boolean(previewAxes());
   configurationInput.value = cam ? 'cam' : 'controller';
-  configurationInput.disabled = Boolean(generated?.thread?.rotary);
+  configurationInput.disabled = Boolean(generated?.thread?.rotary || generated?.postedAxes);
   configurationSpindle.value = profile.spindle;
   const fixed = type === 'lathe';
   const movingMount = configurationMount.querySelector('[value="head"]');
@@ -3073,10 +3152,10 @@ function showConfiguration() {
     select.parentElement.hidden = turning && index === 1;
   });
   const posting = turning && generated?.thread?.source === program.value && !cam && !generated.thread.rotary;
-  const rotarySetup = turning && axisThreadSelected(primitiveType.value);
-  configurationSigns.hidden = !cam && !posting && !rotarySetup;
+  const turningSetup = turning && (axisThreadSelected(primitiveType.value) || isPostedTurning(primitiveType.value));
+  configurationSigns.hidden = !cam && !posting && !turningSetup;
   for (const index of [0, 2]) {
-    const label = posting || rotarySetup ? (index === 0 ? 'Radial ' : 'Axial ') + letters[map[index]] : 'CAM ' + letters[index];
+    const label = posting || turningSetup ? (index === 0 ? 'Radial ' : 'Axial ') + letters[map[index]] : 'CAM ' + letters[index];
     camSigns[index].parentElement.firstChild.data = label + ' direction';
   }
   byId('configuration-name').textContent = ' · ' + CncLayouts.presets[type].label;
@@ -3084,9 +3163,9 @@ function showConfiguration() {
     [letters[index] + ' → ' + (signs[index] < 0 ? '−' : '+') + letters[axis]]).join(', ');
   const note = byId('preview-axes');
   const postedThread = generated?.thread && !cam;
-  note.hidden = !cam && !postedThread;
+  note.hidden = !cam && !postedThread && !generated?.postedAxes;
   note.textContent = cam ? 'CAM ' + mapping : generated?.thread?.rotary ?
-    'Thread · absolute Y/A' : postedThread ? 'Thread · posted axes' : '';
+    'Thread · absolute Y/A' : postedThread ? 'Thread · posted axes' : generated?.postedAxes ? 'Turning · posted axes' : '';
   const spindleNote = (cam || posting) && letters[map[2]] !== profile.spindle ?
     ' The axial slide uses ' + letters[map[2]] + ', while the spindle points along ' + profile.spindle + '.' : '';
   const stock = turning ? (type === 'lathe' ? 'Workpiece rotates on the fixed headstock.' :
@@ -3099,7 +3178,7 @@ function showConfiguration() {
   drawConfiguration();
 }
 function applyConfiguration(updateView = false, changeAxes = updateView) {
-  if (changeAxes && primitiveType.value === 'threadTurn') renderPrimitive();
+  if (changeAxes && (primitiveType.value === 'threadTurn' || isPostedTurning(primitiveType.value))) renderPrimitive();
   const thread = generated?.thread;
   // Only rebuild pristine generator output. Never rewrite an opened file or edits.
   if (changeAxes && thread && !thread.rotary && program.value === thread.source) {

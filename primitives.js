@@ -59,6 +59,18 @@
       field('radialStep', 'Radial step', '0.5'), field('approach', 'Approach Z gap', '2'),
       field('radialGap', 'Radial clearance', '2'), field('feed', 'Cut feed (mm/min)', '100')
     ]},
+    boring: {label: 'Inside turning', fields: [
+      field('stock', 'Starting hole diameter', '10'), field('finished', 'Final hole diameter', '12'),
+      field('length', 'Bore length', '8'), field('face', 'Face Z', '0'),
+      field('radialStep', 'Radial depth per pass', '0.25'), field('approach', 'Entry gap', '2'),
+      field('radialGap', 'Radial clearance', '0.5'), field('feed', 'Cut feed (mm/min)', '100')
+    ]},
+    turnFace: {label: 'Facing', fields: [
+      field('stock', 'Stock diameter', '24'), field('stopDiameter', 'Stop diameter', '0'),
+      field('faceDepth', 'Material to remove', '1'), field('face', 'Face Z', '0'),
+      field('axialStep', 'Depth per pass', '0.25'), field('approach', 'Entry gap', '2'),
+      field('radialGap', 'Radial clearance', '1'), field('feed', 'Cut feed (mm/min)', '100')
+    ]},
     rectangle: {label: 'Rectangle', fields: [...xy, field('w', 'Width (X)', '30'), field('h', 'Height (Y)', '20'), ...fill, ...cut]},
     circle: {label: 'Circle', fields: [...xy, curve[0], curve[3], arcOutput, ...fill, ...cut]},
     arc: {label: 'Arc', fields: [...xy, ...curve, toolDiameter, contourSide, arcOutput, ...cut]},
@@ -337,7 +349,75 @@
     return text === '-0' ? '0' : text;
   }
 
+  function turningCutPlan(type, input, axes) {
+    const boring = type === 'boring';
+    const number = id => {
+      const field = types[type].fields.find(candidate => candidate.id === id);
+      const value = decimal(input[id] ?? field.value);
+      const minimum = id === 'face' ? -1e6 : id === 'stopDiameter' ? 0 : .0001;
+      if (!Number.isFinite(value) || value < minimum || value > 1e6) {
+        throw new Error('Check ' + field.label + '.');
+      }
+      return value;
+    };
+    const stock = number('stock') / 2;
+    const target = number(boring ? 'finished' : 'stopDiameter') / 2;
+    const face = number('face') * (axes?.signs[2] ?? 1);
+    const depth = number(boring ? 'length' : 'faceDepth');
+    const gap = number('radialGap');
+    const clear = boring ? stock - gap : stock + gap;
+    if (boring && target <= stock) throw new Error('Final hole diameter must be larger than the starting hole.');
+    if (boring && clear <= 0) throw new Error('Radial clearance must be smaller than the starting hole radius.');
+    if (!boring && target >= stock) throw new Error('Stop diameter must be smaller than the stock diameter.');
+    const step = number(boring ? 'radialStep' : 'axialStep');
+    const removal = boring ? target - stock : depth;
+    const passes = Math.max(1, Math.ceil(removal / step - 1e-10));
+    if (passes > 2000) throw new Error('Too many passes. Increase the depth per pass.');
+    return {boring, stock, target, clear, face, depth, entry: face + number('approach'),
+      end: face - depth, step, passes, feed: number('feed')};
+  }
+
+  function turningCutCode(type, input, imperial, axes) {
+    const p = turningCutPlan(type, input, axes);
+    const {map, signs} = axes ?? {map: [0, 1, 2], signs: [1, 1, 1]};
+    const radial = 'XYZ'[map[0]], axial = 'XYZ'[map[2]];
+    const fmt = value => dimension(value, imperial, 5);
+    const lines = ['; ' + types[type].label + ' / radius ' + radial + ' / axial ' + axial];
+    const move = (code, axis, sign, value) => lines.push(code + ' ' + axis + fmt(sign * value) +
+      (code === 'G1' ? ' F' + fmt(p.feed) : ''));
+    const r = (code, value) => move(code, radial, signs[0], value);
+    const z = (code, value) => move(code, axial, signs[2], value);
+    if (fmt(p.entry) === fmt(p.face) || fmt(p.end) === fmt(p.face) ||
+        fmt(p.target) === fmt(p.stock) || fmt(p.clear) === fmt(p.stock) ||
+        (p.target > 0 && fmt(p.target) === '0') || fmt(p.clear) === '0') {
+      throw new Error('The cut or clearance is below program resolution.');
+    }
+    z('G0', p.entry);
+    r('G0', p.clear);
+    let previous = fmt(p.boring ? p.stock : p.face);
+    for (let pass = 1; pass <= p.passes; pass++) {
+      const cut = p.boring ?
+        (pass === p.passes ? p.target : p.stock + pass * p.step) :
+        (pass === p.passes ? p.end : p.face - pass * p.step);
+      if (fmt(cut) === previous) continue;
+      previous = fmt(cut);
+      if (p.boring) {
+        r('G1', cut);
+        z('G1', p.end);
+        r('G1', p.clear);
+        z('G0', p.entry);
+      } else {
+        z('G1', cut);
+        r('G1', p.target);
+        z('G0', p.entry);
+        r('G0', p.clear);
+      }
+    }
+    return lines.join('\n');
+  }
+
   function generate(type, input, imperial = false, axes) {
+    if (type === 'boring' || type === 'turnFace') return turningCutCode(type, input, imperial, axes);
     if (type === 'threadMill' || type === 'threadTurn') return threadCode(type, input, imperial, axes);
     const spec = types[type];
     const comment = '; ' + spec.label;
@@ -801,7 +881,7 @@
     return source.slice(0, start) + command + '\n' + source.slice(start);
   }
 
-  const primitives = {types, cutterPitches, threadPlan, axisThreadProgram, axisThreadFeeds, axisThreadMove, axisThreadTestNc, axisThreadMarker, axisThreadExportReason, touchOffset, shiftCoordinate, generate, millingSequence, insert, canRampContour, canStayDown, assemble, templateCommands, readTemplateCommands, editTemplateCommand};
+  const primitives = {types, cutterPitches, threadPlan, turningCutPlan, axisThreadProgram, axisThreadFeeds, axisThreadMove, axisThreadTestNc, axisThreadMarker, axisThreadExportReason, touchOffset, shiftCoordinate, generate, millingSequence, insert, canRampContour, canStayDown, assemble, templateCommands, readTemplateCommands, editTemplateCommand};
   if (typeof module !== 'undefined') module.exports = primitives;
   else globalThis.DdcsPrimitives = primitives;
 }());

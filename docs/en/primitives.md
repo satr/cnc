@@ -41,6 +41,14 @@ Select **Turning** for a straight reduction in outside diameter. Specify stock a
 
 The example assumes an unobstructed approach. The first move goes to the stock radius plus radial clearance, followed by Z to the face plus the approach gap. Each pass feeds inward, along the length and back out before returning to the approach Z. The output assumes radius mode. It omits mode selection and tool nose compensation. The simulator's [axis mapping](machine-configurations.md) applies to playback only.
 
+### Inside turning and facing
+
+Select **Inside turning** to enlarge a prepared hole. Enter its current and finished diameters, the bore length, and the maximum radial depth per pass. The tool feeds outward at the entry, cuts along the hole, then moves inward before returning. Use a hole deep enough for the cut and runout. Check clearance for the entire boring bar.
+
+Select **Facing** to remove a layer from the front of the workpiece. Enter stock diameter, material to remove, and depth per pass. Leave **Stop diameter** at zero to cut to the center, or enter a larger diameter to stop short. Each pass cuts inward from outside the stock. The tool pulls away from the face before moving back out.
+
+Both operations write linear moves to the radial and longitudinal axes assigned by the selected turning configuration. With the default fixed headstock these are X and Y. Without a turning configuration the fallback is X and Z. The radial value is a radius. The generated moves assume a clear initial path to the approach plane. Complete programs use the existing start and end templates. Check radius mode, work zero, spindle setup and tool clearance before using the output. The preview shows the tool path and a schematic section.
+
 ### Threading
 
 Choose **Milling → Thread** or **Turning → Thread**. Start with **Internal** for a prepared bore or **External** for a raised boss or bar. Set the largest and smallest diameters from the drawing, including any required allowances. They determine the radial depth, half their difference. Values on first launch illustrate the controls. They do not specify a fit class.
