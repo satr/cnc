@@ -666,3 +666,10 @@ footer a { color: inherit; }
 #thread-profile :is(.thread-pitch-line, .thread-pitch-guides) { fill: none; stroke: var(--blue); }
 #thread-profile .thread-pitch-guides { stroke-dasharray: 2 2; }
 #primitive-diagram #thread-profile .thread-pitch-label { fill: var(--blue); }
+
+#primitive-diagram #boring-return-detail { min-height: 0; border-top: 1px solid var(--line); }
+.bore-dimension, .bore-inside-clearance, .bore-final-retract { fill: none; stroke-width: 1.25; }
+.bore-dimension, .bore-inside-clearance { stroke: var(--blue); }
+.bore-final-retract { stroke: var(--orange); }
+#primitive-diagram .bore-inside-clearance-label, .bore-return-tip { fill: var(--blue); }
+#primitive-diagram .bore-final-retract-label { fill: var(--orange); }

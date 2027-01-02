@@ -63,7 +63,7 @@
       field('stock', 'Starting hole diameter', '10'), field('finished', 'Final hole diameter', '12'),
       field('length', 'Bore length', '8'), field('face', 'Face Z', '0'),
       field('radialStep', 'Radial depth per pass', '0.25'), field('approach', 'Entry gap', '2'),
-      field('radialGap', 'Radial clearance', '0.5'), field('feed', 'Cut feed (mm/min)', '100')
+      field('radialGap', 'Inside return clearance', '0.5'), field('feed', 'Cut feed (mm/min)', '100')
     ]},
     turnFace: {label: 'Facing', fields: [
       field('stock', 'Stock diameter', '24'), field('stopDiameter', 'Stop diameter', '0'),

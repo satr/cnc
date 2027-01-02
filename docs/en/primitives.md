@@ -43,7 +43,7 @@ The example assumes an unobstructed approach. The first move goes to the stock r
 
 ### Inside turning and facing
 
-Select **Inside turning** to enlarge a prepared hole. Enter its current and finished diameters, the bore length, and the maximum radial depth per pass. The tool feeds outward at the entry, cuts along the hole, then moves inward before returning. Use a hole deep enough for the cut and runout. Check clearance for the entire boring bar.
+Select **Inside turning** to enlarge a prepared hole. Enter its current and finished diameters, the bore length, and the maximum radial depth per pass. The tool feeds outward at the entry, cuts along the hole, then moves inward before returning. **Inside return clearance** is the gap between the tool tip on return and the starting hole wall. The return tip radius equals the starting radius minus that gap. After the last pass, the inward move also includes half the increase in diameter. The preview labels both distances. Use a hole deep enough for the cut and runout. Check clearance for the entire boring bar.
 
 Select **Facing** to remove a layer from the front of the workpiece. Enter stock diameter, material to remove, and depth per pass. Leave **Stop diameter** at zero to cut to the center, or enter a larger diameter to stop short. Each pass cuts inward from outside the stock. The tool pulls away from the face before moving back out.
 

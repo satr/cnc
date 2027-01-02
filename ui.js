@@ -2042,6 +2042,7 @@ function drawThreadStock(plan, face, axis, scale) {
 }
 
 function drawTurning(inputs, moves, thread, rotary) {
+  turningView.setAttribute('viewBox', '0 0 360 236');
   const n = id => DdcsSettings.decimal(inputs[id]);
   const stock = thread ? thread.major / 2 : n('stock') / 2;
   const length = n('length');
@@ -2073,6 +2074,35 @@ function drawTurning(inputs, moves, thread, rotary) {
     'Ø' + diagramNumber(n('stock')) + ' → Ø' + diagramNumber(n('finished')) + ' · Length ' + diagramNumber(length) + ' ' + unit());
 }
 
+function drawBoreReturnDetail(plan) {
+  const view = byId('boring-return-detail');
+  view.replaceChildren();
+  view.removeAttribute('hidden');
+  const length = value => diagramNumber(value) + ' ' + unit();
+  const gap = length(plan.stock - plan.clear);
+  const retract = length(plan.target - plan.clear);
+  const radius = length(plan.clear);
+  view.setAttribute('aria-label', 'Boring tip return. Clearance inside the starting hole ' + gap +
+    '. Retract after the last pass ' + retract + '. Return tip radius ' + radius + '.');
+  const text = (x, y, value, className = 'diagram-annotation') =>
+    svgNode(view, 'text', {x, y, class: className}, value);
+  text(12, 17, 'Boring tip return · enlarged detail', 'diagram-label');
+  const levels = [[34, 'Finished wall'], [69, 'Starting hole wall'], [113, 'Return tip']];
+  for (const [y, label] of levels) {
+    svgNode(view, 'path', {class: 'diagram-level', d: 'M20 ' + y + 'H338'});
+    text(219, y - 4, label, 'diagram-label');
+  }
+  // Distances are labeled from the two walls to the same return tip.
+  svgNode(view, 'path', {class: 'bore-final-retract', d: 'M31 34V113 M27 108L31 113L35 108'});
+  text(44, 49, 'Last pass retract', 'diagram-annotation bore-final-retract-label');
+  text(44, 63, retract, 'diagram-annotation bore-final-retract-label');
+  svgNode(view, 'path', {class: 'bore-inside-clearance', d: 'M122 69V113 M118 108L122 113L126 108'});
+  text(135, 85, 'Inside return clearance', 'diagram-annotation bore-inside-clearance-label');
+  text(135, 99, gap, 'diagram-annotation bore-inside-clearance-label');
+  svgNode(view, 'circle', {cx: 122, cy: 113, r: 3, class: 'bore-return-tip'});
+  text(20, 138, 'Return tip radius ' + radius);
+}
+
 function drawTurningCut(type, plan, moves) {
   const {boring, stock, target, clear, face, end, entry} = plan;
   // A facing sketch shows only the front portion of the stock.
@@ -2083,6 +2113,7 @@ function drawTurningCut(type, plan, moves) {
   const x = z => 180 + (z - (entry + back) / 2) * scale;
   const y = r => axis - r * scale;
   const view = turningView;
+  view.setAttribute('viewBox', boring ? '0 0 360 270' : '0 0 360 236');
   view.replaceChildren();
   const title = DdcsPrimitives.types[type].label;
   const directions = threadLabel('+Z →  +X ↑');
@@ -2107,7 +2138,21 @@ function drawTurningCut(type, plan, moves) {
   }
   const caption = boring ? 'Hole Ø' + diagramNumber(2 * stock) + ' → Ø' + diagramNumber(2 * target) + ' ' + unit() :
     'Remove ' + diagramNumber(plan.depth) + ' ' + unit() + (target ? ' · Stop Ø' + diagramNumber(target * 2) + ' ' + unit() : ' · To center');
-  svgNode(view, 'text', {x: 180, y: 221, class: 'diagram-annotation', 'text-anchor': 'middle'}, caption);
+  svgNode(view, 'text', {x: 180, y: boring ? 254 : 221, class: 'diagram-annotation', 'text-anchor': 'middle'}, caption);
+  if (boring) {
+    const dimensionLine = (from, to, row, label, textX, anchor) => {
+      const left = x(from), right = x(to);
+      const tick = pos => 'M' + (pos - 3) + ' ' + (row + 3) + 'l6 -6';
+      svgNode(view, 'path', {class: 'bore-dimension', d: 'M' + left + ' ' + row + 'H' + right +
+        ' ' + tick(left) + ' ' + tick(right)});
+      svgNode(view, 'text', {x: textX, y: row + 13, class: 'diagram-annotation', 'text-anchor': anchor}, label);
+    };
+    dimensionLine(end, face, 197, 'Bore length ' + diagramNumber(plan.depth) + ' ' + unit(), (x(end) + x(face)) / 2, 'middle');
+    dimensionLine(face, entry, 222, 'Entry gap ' + diagramNumber(entry - face) + ' ' + unit(), 348, 'end');
+    const faceLabel = threadLabel('Face Z') + ' ' + diagramNumber(face * threadAxes().signs[2]);
+    svgNode(view, 'text', {x: Math.max(66, Math.min(315, x(face))), y: 35, class: 'diagram-label', 'text-anchor': 'middle'}, faceLabel);
+    drawBoreReturnDetail(plan);
+  }
 }
 
 function drawThreadProfile(plan) {
@@ -2205,6 +2250,7 @@ function schedulePrimitiveDiagram() {
     const inputs = operationInput();
     const message = byId('primitive-diagram-message');
     byId('thread-profile').setAttribute('hidden', '');
+    byId('boring-return-detail').hidden = true;
     byId('preview-stats').replaceChildren();
     byId('mark-position').textContent = '';
     try {
@@ -2309,11 +2355,12 @@ const newTurningGroups = [
 ];
 const newTurningHelp = {
   boring: {
+    approach: 'Space outside the front face where the tool moves out toward the hole wall before cutting.',
     stock: 'The diameter of the hole already in the part. Drill or bore it deep enough for the tool and leave room past the end of the cut.',
     finished: 'The diameter you want inside the hole.',
     length: 'The distance to bore from the face into the hole.',
     radialStep: 'How much farther the tool moves outward on each pass. The diameter grows by twice this amount.',
-    radialGap: 'How far the boring tip moves inward from the starting hole wall on return. Check clearance for the whole bar.'
+    radialGap: 'Extra space between the tool tip and the original hole wall on the way out. After the last pass, the tool moves inward by this gap plus half the increase in diameter. Check room for the whole boring bar.'
   },
   turnFace: {
     stopDiameter: 'Leave at 0 to face to the center. Set a larger diameter to stop short, for example when facing around a hole.',
